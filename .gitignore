@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+.dev.vars*
+.wrangler/
+# Local prototypes and duplicate originals. The app uses public/samples/.
+/versions/
+/samples/
