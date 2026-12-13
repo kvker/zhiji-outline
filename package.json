@@ -2,6 +2,7 @@
   "name": "zhiji-outline",
   "version": "4.4.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

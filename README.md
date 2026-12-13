@@ -41,4 +41,4 @@ pnpm dev
 
 </details>
 
-枝记是受幕布启发的独立项目。[示例照片与演示来源](docs/readme/SOURCES.md) · [第三方许可](https://zhiji.paws.rodeo/THIRD-PARTY-NOTICES.txt)
+枝记是受幕布启发的独立项目。项目源码采用 [MIT 许可证](LICENSE)。[示例照片](docs/readme/SOURCES.md)与[第三方依赖](https://zhiji.paws.rodeo/THIRD-PARTY-NOTICES.txt)沿用各自的许可。
