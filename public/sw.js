@@ -49,13 +49,15 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  if (req.headers.has('authorization')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   // 不缓存任何 WebDAV 同步请求/数据
   if (
     url.pathname.startsWith('/dav') ||
     url.pathname.endsWith('note-data.json') ||
-    url.pathname.includes('webdav')
+    url.pathname.includes('webdav') ||
+    url.pathname.includes('_caihe_test_')
   ) {
     return;
   }

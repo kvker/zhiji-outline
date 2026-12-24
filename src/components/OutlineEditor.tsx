@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlignLeft,
   ArrowLeft,
@@ -49,7 +49,6 @@ import {
   applyWholeNodeFormat,
   extractNodeFormatBrush,
   getCaretOffset,
-  highlightSearchInHtml,
   insertInlineHtmlAtCaret,
   inspectSelectionFormats,
   sanitizeInlineHtml,
@@ -63,6 +62,8 @@ import {
   serializeNodesToClipboard,
 } from '../utils/clipboardPaste';
 import { FloatingFormatBar, type FloatToolbarState } from './FloatingFormatBar';
+import { EditableNodeText } from './outline/EditableNodeText';
+import { AutoResizeTextarea } from './outline/AutoResizeTextarea';
 import { TopicActionMenu } from './TopicActionMenu';
 import { createDefaultTable, InlineTableEditor } from './InlineTableEditor';
 
@@ -1673,129 +1674,3 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
     </div>
   );
 };
-
-/* ---------- Stable ContentEditable Component (No Caret Jump!) ---------- */
-interface EditableNodeTextProps {
-  node: OutlineNode;
-  renderEpoch: number;
-  findQuery: string;
-  placeholder: string;
-  registerRef: (el: HTMLDivElement | null) => void;
-  onFocus: () => void;
-  onInput: (el: HTMLDivElement) => void;
-  onCompositionStart: () => void;
-  onCompositionEnd: (el: HTMLDivElement) => void;
-  onPaste: (e: React.ClipboardEvent<HTMLDivElement>) => void;
-  onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>, el: HTMLDivElement) => void;
-}
-
-const EditableNodeText: React.FC<EditableNodeTextProps> = ({
-  node,
-  renderEpoch,
-  findQuery,
-  placeholder,
-  registerRef,
-  onFocus,
-  onInput,
-  onCompositionStart,
-  onCompositionEnd,
-  onPaste,
-  onKeyDown,
-}) => {
-  const localRef = useRef<HTMLDivElement | null>(null);
-  const lastEpochRef = useRef<number>(-1);
-  const lastFindRef = useRef<string>('');
-
-  const displayHtml = findQuery.trim()
-    ? highlightSearchInHtml(node.html, findQuery)
-    : node.html;
-
-  useLayoutEffect(() => {
-    const el = localRef.current;
-    if (!el) return;
-    const isFocused = document.activeElement === el;
-    const epochChanged = lastEpochRef.current !== renderEpoch;
-    const findChanged = lastFindRef.current !== findQuery;
-    if (!isFocused || epochChanged || findChanged) {
-      if (el.innerHTML !== displayHtml) {
-        el.innerHTML = displayHtml;
-      }
-      lastEpochRef.current = renderEpoch;
-      lastFindRef.current = findQuery;
-    }
-  }, [displayHtml, renderEpoch, findQuery]);
-
-  const headingCls = node.heading ? `h${node.heading}` : '';
-
-  return (
-    <div
-      ref={(el) => {
-        localRef.current = el;
-        registerRef(el);
-      }}
-      className={`node-editor ${headingCls}`}
-      contentEditable
-      suppressContentEditableWarning
-      spellCheck={false}
-      data-placeholder={placeholder}
-      data-testid="node-editor"
-      onFocus={onFocus}
-      onCompositionStart={onCompositionStart}
-      onCompositionEnd={(e) => onCompositionEnd(e.currentTarget)}
-      onInput={(e) => onInput(e.currentTarget)}
-      onPaste={onPaste}
-      onKeyDown={(e) => onKeyDown(e, e.currentTarget)}
-      onClick={(e) => {
-        const clozeEl = (e.target as HTMLElement).closest('.cloze-mask') as HTMLElement | null;
-        if (clozeEl) {
-          clozeEl.classList.toggle('cloze-revealed');
-          return;
-        }
-        const anchor = (e.target as HTMLElement).closest('a');
-        if (anchor && (e.metaKey || e.ctrlKey)) {
-          window.open(anchor.href, '_blank', 'noopener,noreferrer');
-        }
-      }}
-    />
-  );
-};
-
-/* ---------- Auto-resizing Note Textarea ---------- */
-const AutoResizeTextarea = React.forwardRef<
-  HTMLTextAreaElement,
-  {
-    value: string;
-    placeholder: string;
-    onChange: (val: string) => void;
-    onBlur: () => void;
-    onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
-  }
->(({ value, placeholder, onChange, onBlur, onKeyDown }, ref) => {
-  const innerRef = useRef<HTMLTextAreaElement | null>(null);
-
-  useLayoutEffect(() => {
-    const ta = innerRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = `${Math.max(22, ta.scrollHeight)}px`;
-  }, [value]);
-
-  return (
-    <textarea
-      ref={(el) => {
-        innerRef.current = el;
-        if (typeof ref === 'function') ref(el);
-        else if (ref) ref.current = el;
-      }}
-      rows={1}
-      className="node-note-input"
-      data-testid="node-note-input"
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-      onBlur={onBlur}
-      onKeyDown={onKeyDown}
-    />
-  );
-});
-AutoResizeTextarea.displayName = 'AutoResizeTextarea';
