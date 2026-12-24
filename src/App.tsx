@@ -258,7 +258,7 @@ export const App: React.FC = () => {
     }
     const t = window.setTimeout(() => {
       void runSyncRef.current();
-    }, 10000);
+    }, 2200);
     return () => window.clearTimeout(t);
   }, [state, hydrated, syncConfig]);
 
@@ -271,7 +271,7 @@ export const App: React.FC = () => {
       }
     };
     const first = window.setTimeout(tick, 1500);
-    const interval = window.setInterval(tick, 10000);
+    const interval = window.setInterval(tick, 30000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') tick();
     };
