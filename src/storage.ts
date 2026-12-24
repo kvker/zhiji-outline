@@ -2,7 +2,7 @@ import { get, set } from 'idb-keyval';
 import type { AppState } from './types';
 import { createSeedState } from './data/seed';
 
-const STORAGE_KEY = 'zhiji_mubu_v4_state';
+const STORAGE_KEY = 'cailian_v4_state';
 
 function mergeWithSeed(saved: AppState): AppState {
   const seed = createSeedState();
