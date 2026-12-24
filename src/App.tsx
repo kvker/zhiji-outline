@@ -258,7 +258,7 @@ export const App: React.FC = () => {
     }
     const t = window.setTimeout(() => {
       void runSyncRef.current();
-    }, 2200);
+    }, 10000);
     return () => window.clearTimeout(t);
   }, [state, hydrated, syncConfig]);
 
