@@ -27,6 +27,7 @@ import { countStats, stripHtml } from '../utils/tree';
 
 interface TopBarProps {
   doc: DocItem;
+  rootLabel: string;
   drilledPath: OutlineNode[];
   sidebarOpen: boolean;
   viewMode: 'outline' | 'mindmap';
@@ -63,6 +64,7 @@ function fmtTime(ts: number): string {
 
 export const TopBar: React.FC<TopBarProps> = ({
   doc,
+  rootLabel,
   drilledPath,
   sidebarOpen,
   viewMode,
@@ -119,7 +121,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="breadcrumb-btn"
             onClick={() => onSelectDrill(null)}
           >
-            全部文档
+            {rootLabel}
           </button>
           <span>/</span>
           <button

@@ -594,6 +594,14 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
             .join(' ')}
           data-testid="outline-row"
           data-row-id={node.id}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            window.getSelection()?.removeAllRanges();
+            setFloatBar(null);
+            setSlashMenu(null);
+            setTopicMenu({ nodeId: node.id, x: e.clientX, y: e.clientY });
+          }}
           onClick={(e) => {
             // Format Painter click apply
             if (formatBrush) {

@@ -30,12 +30,14 @@ interface SidebarProps {
   folders: FolderItem[];
   activeDocId: string;
   filter: SidebarFilter;
+  allDocsLabel: string;
   theme: 'system' | 'light' | 'dark';
   onSelectFilter: (f: SidebarFilter) => void;
   onSelectDoc: (id: string) => void;
   onNewDoc: (folderId?: string | null) => void;
   onCreateFolder: (parentId?: string | null) => string; // returns newly created folder ID for inline rename!
   onRenameFolder: (folderId: string, name: string) => void;
+  onRenameAllDocs: (name: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onToggleFolder: (folderId: string) => void;
   onMoveDocToFolder: (docId: string, folderId: string | null) => void;
@@ -57,12 +59,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   folders,
   activeDocId,
   filter,
+  allDocsLabel,
   theme,
   onSelectFilter,
   onSelectDoc,
   onNewDoc,
   onCreateFolder,
   onRenameFolder,
+  onRenameAllDocs,
   onDeleteFolder,
   onToggleFolder,
   onMoveDocToFolder,
@@ -77,6 +81,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSetTheme,
 }) => {
   // '+' creation popover
+  const [allDocsMenu, setAllDocsMenu] = useState<{ x: number; y: number } | null>(null);
+  const [renamingAllDocs, setRenamingAllDocs] = useState(false);
+  const [allDocsVal, setAllDocsVal] = useState(allDocsLabel);
   const [createMenu, setCreateMenu] = useState<{
     folderId: string | null;
     x: number;
@@ -115,6 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         setMoveSubOpen(false);
         setMenuFolder(null);
         setThemeMenu(null);
+        setAllDocsMenu(null);
       }
     };
     window.addEventListener('keydown', onEsc);
@@ -179,6 +187,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           setDropFolderTarget(null);
         }}
         onClick={() => !isRenaming && onSelectDoc(doc.id)}
+        onContextMenu={(e) => {
+          if (isRenaming) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setCreateMenu(null);
+          setMenuFolder(null);
+          setMoveSubOpen(false);
+          setThemeMenu(null);
+          setAllDocsMenu(null);
+          setMenuDoc({ id: doc.id, x: Math.min(e.clientX, window.innerWidth - 200), y: e.clientY });
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !isRenaming) onSelectDoc(doc.id);
         }}
@@ -245,6 +264,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             role="button"
             tabIndex={0}
             onClick={() => !isRenaming && onToggleFolder(folder.id)}
+            onContextMenu={(e) => {
+              if (isRenaming) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setCreateMenu(null);
+              setMenuDoc(null);
+              setThemeMenu(null);
+              setAllDocsMenu(null);
+              setMenuFolder({ id: folder.id, x: Math.min(e.clientX, window.innerWidth - 200), y: e.clientY });
+            }}
             onDragOver={(e) => {
               if (!draggingDocId) return;
               e.preventDefault();
@@ -355,7 +384,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className={`sidebar ${open ? '' : 'collapsed'}`} aria-label="侧边导航栏">
+    <aside className={`sidebar ${open ? '' : 'collapsed'}`} aria-label="侧边导航栏" onContextMenu={(e) => e.preventDefault()}>
       <div className="sidebar-top">
         <div className="user-chip">
           <span className="avatar-dot">J</span>
@@ -402,8 +431,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           role="button"
           tabIndex={0}
           onClick={() => {
+            if (renamingAllDocs) return;
             onSelectFilter('all');
             setAllExpanded((v) => !v);
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setCreateMenu(null);
+            setMenuDoc(null);
+            setMenuFolder(null);
+            setThemeMenu(null);
+            setAllDocsMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY });
           }}
           onDragOver={(e) => {
             if (!draggingDocId) return;
@@ -421,7 +460,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <Folder size={16} strokeWidth={1.65} style={{ opacity: 0.8 }} />
-          <span className="item-label">全部文档</span>
+          {renamingAllDocs ? (
+            <input
+              autoFocus
+              className="sidebar-inline-input"
+              data-testid="sidebar-all-docs-rename-input"
+              value={allDocsVal}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setAllDocsVal(e.target.value)}
+              onBlur={() => {
+                onRenameAllDocs(allDocsVal.trim() || '全部文档');
+                setRenamingAllDocs(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onRenameAllDocs(allDocsVal.trim() || '全部文档');
+                  setRenamingAllDocs(false);
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setAllDocsVal(allDocsLabel);
+                  setRenamingAllDocs(false);
+                }
+              }}
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <span className="item-label">{allDocsLabel}</span>
+          )}
           <span className="all-docs-controls">
             <button
               type="button"
@@ -536,6 +603,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>{theme === 'system' ? '跟随系统' : theme === 'light' ? '浅色' : '深色'}</span>
         </button>
       </div>
+
+      {allDocsMenu && (
+        <>
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 75 }}
+            onClick={() => setAllDocsMenu(null)}
+          />
+          <div
+            className="menu-popover"
+            data-testid="all-docs-context-menu"
+            style={{ left: allDocsMenu.x, top: Math.min(allDocsMenu.y, window.innerHeight - 80), minWidth: 140 }}
+          >
+            <button
+              type="button"
+              className="menu-item"
+              data-testid="all-docs-menu-rename"
+              onClick={() => {
+                setAllDocsVal(allDocsLabel);
+                setRenamingAllDocs(true);
+                setAllDocsMenu(null);
+              }}
+            >
+              <Pencil size={14} />
+              <span>重命名</span>
+            </button>
+          </div>
+        </>
+      )}
 
       {themeMenu && (
         <>
@@ -843,7 +938,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
               >
                 <Folder size={14} />
-                <span>全部文档（根目录）</span>
+                <span>{allDocsLabel}（根目录）</span>
               </button>
               {folders.map((f) => (
                 <button

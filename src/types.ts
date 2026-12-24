@@ -177,6 +177,7 @@ export interface AppState {
   customTemplates: TemplateItem[];
   activeDocId: string;
   sidebarFilter: SidebarFilter;
+  allDocsLabel?: string;
   viewMode: 'outline' | 'mindmap';
   sidebarOpen: boolean;
   display: DisplaySettings;

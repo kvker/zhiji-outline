@@ -817,6 +817,7 @@ export const App: React.FC = () => {
         folders={state.folders}
         activeDocId={activeDoc.id}
         filter={state.sidebarFilter}
+        allDocsLabel={state.allDocsLabel || '全部文档'}
         theme={state.display.theme}
         onSelectFilter={(f) => setState((s) => ({ ...s, sidebarFilter: f }))}
         onSelectDoc={(id) => {
@@ -875,6 +876,9 @@ export const App: React.FC = () => {
             folders: s.folders.map((f) => (f.id === folderId ? { ...f, name } : f)),
           }));
         }}
+        onRenameAllDocs={(name) =>
+          setState((s) => ({ ...s, allDocsLabel: name.trim() || '全部文档' }))
+        }
         onDeleteFolder={(folderId) => {
           setState((s) => {
             const target = s.folders.find((f) => f.id === folderId);
@@ -970,9 +974,10 @@ export const App: React.FC = () => {
         }
       />
 
-      <main className="main-column">
+      <main className="main-column" onContextMenu={(e) => e.preventDefault()}>
         <TopBar
           doc={activeDoc}
+          rootLabel={state.allDocsLabel || '全部文档'}
           drilledPath={drilledPath}
           sidebarOpen={state.sidebarOpen}
           viewMode={state.viewMode}
