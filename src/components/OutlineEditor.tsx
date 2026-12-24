@@ -1529,6 +1529,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
           }}
           onCopyFormatBrush={() => activateFormatBrushFrom(activeMenuNode.id, false)}
           onFocusNode={() => onSelectDrill(activeMenuNode.id)}
+          onToggleCollapse={() => onPatchNode(activeMenuNode.id, { collapsed: !activeMenuNode.collapsed }, false)}
           onEditNote={() => onRequestFocus(activeMenuNode.id, 'note')}
           onAddImage={() => onTriggerImagePicker(activeMenuNode.id)}
           onToggleTodo={() =>

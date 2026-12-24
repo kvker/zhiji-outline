@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   AlignLeft,
   Brackets,
+  ChevronDown,
+  ChevronUp,
   CheckSquare,
   Copy,
   Download,
@@ -26,6 +28,7 @@ interface TopicActionMenuProps {
   onApplyHighlight: (key: string) => void;
   onCopyFormatBrush: () => void;
   onFocusNode: () => void;
+  onToggleCollapse: () => void;
   onEditNote: () => void;
   onAddImage: () => void;
   onToggleTodo: () => void;
@@ -54,6 +57,7 @@ export const TopicActionMenu: React.FC<TopicActionMenuProps> = ({
   onApplyHighlight,
   onCopyFormatBrush,
   onFocusNode,
+  onToggleCollapse,
   onEditNote,
   onAddImage,
   onToggleTodo,
@@ -137,6 +141,19 @@ export const TopicActionMenu: React.FC<TopicActionMenuProps> = ({
           <span>聚焦主题</span>
           <span className="menu-shortcut">⌘ + ]</span>
         </button>
+
+        {node.children.length > 0 && (
+          <button
+            type="button"
+            className="menu-item"
+            data-testid="topic-menu-collapse"
+            onClick={() => { onToggleCollapse(); onClose(); }}
+          >
+            {node.collapsed ? <ChevronDown size={15} strokeWidth={1.65} /> : <ChevronUp size={15} strokeWidth={1.65} />}
+            <span>{node.collapsed ? '展开' : '折叠'}</span>
+            <span className="menu-shortcut">⌘ + .</span>
+          </button>
+        )}
 
         <button
           type="button"
