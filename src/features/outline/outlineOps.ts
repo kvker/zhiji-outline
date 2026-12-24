@@ -148,7 +148,7 @@ export function pasteNodesIntoOutline(
 
 export interface BackspaceResult {
   nodes: OutlineNode[];
-  focusNodeId: string;
+  focusNodeId?: string;
   focusOffset?: number;
 }
 
@@ -163,16 +163,10 @@ export function backspaceAtNodeStart(
   if (!curr) return null;
 
   if (curr.checked !== null && curr.checked !== undefined && !stripHtml(curr.html)) {
-    return {
-      nodes: updateNode(nodes, nodeId, (n) => ({ ...n, checked: null })),
-      focusNodeId: nodeId,
-    };
+    return { nodes: updateNode(nodes, nodeId, (n) => ({ ...n, checked: null })) };
   }
   if (curr.heading && !stripHtml(curr.html)) {
-    return {
-      nodes: updateNode(nodes, nodeId, (n) => ({ ...n, heading: 0 })),
-      focusNodeId: nodeId,
-    };
+    return { nodes: updateNode(nodes, nodeId, (n) => ({ ...n, heading: 0 })) };
   }
   if (idx <= 0) return null;
   if (curr.children.length > 0) return null;
@@ -264,10 +258,17 @@ export function pasteNodesAt(nodes: OutlineNode[], targetParentId: string | null
   if (pastedNodes.length === 0) return null;
   const cloned = pastedNodes.map((n) => cloneSubtree(n, true));
   const totalCount = cloned.reduce((acc, n) => acc + countSubtreeNodes(n), 0);
-  const next = targetParentId
-    ? insertSiblingsIntoParent(nodes, targetParentId, cloned)
-    : [...nodes, ...cloned];
+  const next = pasteClonedNodesAt(nodes, targetParentId, cloned);
   return { nodes: next, newId: cloned[cloned.length - 1].id, totalCount };
+}
+
+/** Attach already-cloned nodes under a target parent (or root); deterministic, safe in state updaters. */
+export function pasteClonedNodesAt(
+  nodes: OutlineNode[],
+  targetParentId: string | null,
+  cloned: OutlineNode[]
+): OutlineNode[] {
+  return targetParentId ? insertSiblingsIntoParent(nodes, targetParentId, cloned) : [...nodes, ...cloned];
 }
 
 function insertSiblingsIntoParent(nodes: OutlineNode[], parentId: string, children: OutlineNode[]): OutlineNode[] {

@@ -95,7 +95,9 @@ describe('pasteNodesIntoOutline', () => {
       replaceCurrent: false, beforeHtml: 'A', afterHtml: '', atStart: false,
     })!;
     const a = findNode(res.nodes, 'a')!;
-    expect(a.children[0].id).toBe(res.focusNodeId === 'p2' ? a.children[0].id : a.children[0].id);
+    expect(a.children[0].html).toBe('P1');
+    expect(a.children[0].children[0].id).toBe(res.focusNodeId);
+    expect(a.children[0].children[0].html).toBe('P2');
     expect(a.children.some((c) => c.html === 'P1')).toBe(true);
   });
 
@@ -110,13 +112,14 @@ describe('backspaceAtNodeStart', () => {
     const nodes = [makeNode('a', '')].map((n) => ({ ...n, checked: false }));
     const res = backspaceAtNodeStart(nodes, flattenVisible(nodes, null), 'a')!;
     expect(res.nodes[0].checked).toBeNull();
-    expect(res.focusNodeId).toBe('a');
+    expect(res.focusNodeId).toBeUndefined();
   });
 
   it('resets heading on empty heading row', () => {
     const nodes = [{ ...makeNode('a', ''), heading: 2 as const }];
     const res = backspaceAtNodeStart(nodes, flattenVisible(nodes, null), 'a')!;
     expect(res.nodes[0].heading).toBe(0);
+    expect(res.focusNodeId).toBeUndefined();
   });
 
   it('merges into previous visible row', () => {

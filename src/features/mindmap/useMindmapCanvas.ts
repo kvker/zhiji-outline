@@ -6,7 +6,7 @@ import {
   computeMindmapLayout,
   type LayoutBox,
   type NodeSize,
-} from '../../components/mindmap/layout';
+} from './layout';
 
 export interface MindmapCanvasParams {
   docId: string;

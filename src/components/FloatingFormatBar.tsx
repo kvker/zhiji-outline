@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import type { FloatToolbarState } from '../types';
 import {
   AlignLeft,
   Bold,
@@ -22,26 +23,6 @@ import {
 } from 'lucide-react';
 import type { InlineFormatAction } from '../utils/richText';
 import { HIGHLIGHT_COLORS, TEXT_COLORS, TOPIC_EMOJIS } from '../utils/richText';
-
-export interface FloatToolbarState {
-  nodeId: string;
-  top: number;
-  left: number;
-  formats: {
-    bold: boolean;
-    italic: boolean;
-    underline: boolean;
-    strike: boolean;
-    code: boolean;
-    cloze: boolean;
-    highlight: string | null;
-    color: string | null;
-    link: string | null;
-  };
-  heading: 0 | 1 | 2 | 3;
-  hasTodo: boolean;
-  hasTable: boolean;
-}
 
 interface FloatingFormatBarProps {
   state: FloatToolbarState;

@@ -49,7 +49,7 @@
       - ✅ 聚焦请求 `useOutlineFocusRequest`
       - ⬜ 斜杠菜单项数据（留待后续）
     - 🟡 思维导图 MindmapView.tsx
-      - ✅ 布局计算 `components/mindmap/layout.ts`（原子）
+      - ✅ 布局计算 `features/mindmap/layout.ts`（原子）
       - ✅ 画布视口 `useMindmapCanvas`（平移 / 缩放 / 自适应居中 / DOM 测量）
       - ✅ 连线与概要括号几何纯函数 `overlayGeometry.ts`
       - ✅ 剪贴板与系统剪贴板适配 `useMindmapClipboard`
@@ -73,6 +73,13 @@
 
 
 ## 本轮验证
-- ✅ `pnpm test`：11 个文件 86 用例全过
+- ✅ `pnpm test`：13 个文件 90 用例全过
 - ✅ `pnpm build`：通过
 - 说明：单文件行数只是复审信号；本轮重点是把混合职责拆成纯原子 → 编排 hook → 视图组装，不强求 ≤500 行。
+
+## 子代理审查后修复（单轮）
+- 导图粘贴改在 `mutateActiveDoc` 外克隆并返回稳定 ID（StrictMode 下不重复生成）。
+- 回车拆分后光标统一落在新行行首（offset 0）；空待办/空标题退格不再额外触发 epoch/聚焦。
+- 导入标题回退、Markdown 导入不改侧栏筛选，保持与旧行为一致；顶栏回收站回退逻辑单独保留。
+- 共享类型（`MutateActiveDoc` / `RequestFocus` / `FloatToolbarState`）上移到 `src/types.ts`；纯布局 `layout.ts` 移入 `features/mindmap/`，feature 不再反向依赖组件层。
+- 新增 hook 测试覆盖 StrictMode 粘贴 ID、回车偏移与查找纯函数。

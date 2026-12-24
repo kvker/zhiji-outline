@@ -13,6 +13,7 @@ import {
   normalizeRename,
   partitionSidebarDocs,
 } from '../src/features/sidebar/sidebarModel';
+import { findMatchingNodeIds } from '../src/features/outline/useInDocFind';
 import { makeDoc, makeNode } from './factories';
 import type { OutlineImage } from '../src/types';
 
@@ -114,5 +115,17 @@ describe('undo history and sidebar model', () => {
     expect(docsInFolder(p.activeDocs, 'f1').map((d) => d.id)).toEqual(['d2']);
     expect(normalizeRename('  ', 'fallback')).toBe('fallback');
     expect(normalizeRename(' ok ', 'fallback')).toBe('ok');
+  });
+});
+
+describe('in-document find', () => {
+  it('matches html text and notes in document order', () => {
+    const nodes = [
+      makeNode('a', '<b>Hello</b>', [makeNode('a1', 'world', [])]),
+      { ...makeNode('b', 'Other'), note: 'hello note' },
+    ];
+    nodes[0].children[0].html = 'Say hello';
+    expect(findMatchingNodeIds(nodes, 'HELLO')).toEqual(['a', 'a1', 'b']);
+    expect(findMatchingNodeIds(nodes, '  ')).toEqual([]);
   });
 });

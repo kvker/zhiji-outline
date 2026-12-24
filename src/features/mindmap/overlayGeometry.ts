@@ -3,8 +3,8 @@ import type {
   MindmapStructureConfig,
   MindmapSummary,
 } from '../../types';
-import type { LayoutBox, RectBounds } from '../../components/mindmap/layout';
-import { curlyBracePath } from '../../components/mindmap/layout';
+import type { LayoutBox, RectBounds } from './layout';
+import { curlyBracePath } from './layout';
 
 export interface RenderedConnection {
   conn: MindmapConnection;

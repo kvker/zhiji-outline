@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
 import type {Dispatch, SetStateAction} from 'react';
-import type { AppState, DocAttachment, DocItem, OutlineImage } from '../../types';
+import type { AppState, DocAttachment, DocItem, MutateActiveDoc, OutlineImage } from '../../types';
 import { updateNode } from '../../utils/tree';
 import { markdownToNodes, opmlToNodes, plainTextToNodes } from '../../utils/exportImport';
 import {
@@ -13,7 +13,6 @@ import {
 } from './attachments';
 import { addDocument } from './stateOps';
 import { createImportedDocument } from './documents';
-import type { MutateActiveDoc } from '../outline/useOutlineActions';
 
 export interface AttachmentActionsParams {
   activeDoc: DocItem;
@@ -138,7 +137,7 @@ export function useAttachmentActions({
         effective === 'opml'
           ? opmlToNodes(text)
           : effective === 'txt'
-            ? plainTextToNodes(text, stripImportExtension(file.name))
+            ? plainTextToNodes(text, file.name.replace(/\.txt$/i, ''))
             : markdownToNodes(text);
       const fresh = createImportedDocument(
         parsed.title || stripImportExtension(file.name),
@@ -165,7 +164,7 @@ export function useAttachmentActions({
       const parsed = markdownToNodes(content);
       const fresh = createImportedDocument(parsed.title || stripImportExtension(filename), parsed.nodes, null);
       resetDocView();
-      setState((s) => ({ ...addDocument(s, fresh), sidebarFilter: 'all', viewMode: 'outline' }));
+      setState((s) => ({ ...addDocument(s, fresh), viewMode: 'outline' }));
       setRenderEpoch((e) => e + 1);
       showToast(`已导入「${fresh.title}」`);
     },

@@ -7,6 +7,7 @@ import type {
   MindmapStructureConfig,
   MindmapSummary,
   MindmapThemeId,
+  MutateActiveDoc,
   OutlineNode,
 } from '../../types';
 import {
@@ -14,18 +15,16 @@ import {
   resolveMindmapTheme,
   sameStructure,
 } from '../../data/mindmapPresets';
-import { createNode, moveNodeToTarget, updateNode } from '../../utils/tree';
+import { cloneSubtree, countSubtreeNodes, createNode, moveNodeToTarget, updateNode } from '../../utils/tree';
 import {
   addChildToNode,
   addSiblingToNode,
   deleteNodeInTree,
   duplicateNodeInTree,
   insertParentForNode,
-  pasteNodesAt,
-  pasteSubtreeAt,
+  pasteClonedNodesAt,
   toggleNodeSiblings,
 } from '../outline/outlineOps';
-import type { MutateActiveDoc } from '../outline/useOutlineActions';
 
 export interface MindmapActionParams {
   activeDoc: DocItem;
@@ -162,17 +161,9 @@ export function useMindmapActions({
 
   const onPasteSubtree = useCallback(
     (targetParentId: string | null, subtree: OutlineNode) => {
-      let createdId = '';
-      mutateActiveDoc(
-        (d) => {
-          const result = pasteSubtreeAt(d.nodes, targetParentId, subtree);
-          createdId = result.newId;
-          return { ...d, nodes: result.nodes };
-        },
-        true,
-        true
-      );
-      return createdId;
+      const fresh = cloneSubtree(subtree, true);
+      mutateActiveDoc((d) => ({ ...d, nodes: addChildToNode(d.nodes, targetParentId, fresh) }), true, true);
+      return fresh.id;
     },
     [mutateActiveDoc]
   );
@@ -180,21 +171,16 @@ export function useMindmapActions({
   const onPasteNodes = useCallback(
     (targetParentId: string | null, pastedNodes: OutlineNode[]) => {
       if (pastedNodes.length === 0) return null;
-      let lastId: string | null = null;
-      let total = 0;
+      const cloned = pastedNodes.map((n) => cloneSubtree(n, true));
+      const totalCount = cloned.reduce((acc, n) => acc + countSubtreeNodes(n), 0);
+      const newId = cloned[cloned.length - 1].id;
       mutateActiveDoc(
-        (d) => {
-          const result = pasteNodesAt(d.nodes, targetParentId, pastedNodes);
-          if (!result) return d;
-          lastId = result.newId;
-          total = result.totalCount;
-          return { ...d, nodes: result.nodes };
-        },
+        (d) => ({ ...d, nodes: pasteClonedNodesAt(d.nodes, targetParentId, cloned) }),
         true,
         true
       );
-      showToast(`已粘贴 ${total} 条主题（保留层级与格式）`);
-      return lastId;
+      showToast(`已粘贴 ${totalCount} 条主题（保留层级与格式）`);
+      return newId;
     },
     [mutateActiveDoc, showToast]
   );

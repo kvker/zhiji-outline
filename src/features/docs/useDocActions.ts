@@ -22,6 +22,7 @@ import {
   setTheme,
   toggleFolder,
   trashDoc,
+  trashDocFromTopBar,
 } from './stateOps';
 import {
   createDocument,
@@ -166,7 +167,7 @@ export function useDocActions({
   );
 
   const onTrashActiveDoc = useCallback(() => {
-    setState((s) => trashDoc(s, activeDoc.id));
+    setState((s) => trashDocFromTopBar(s, activeDoc.id));
     showToast('文档已移入回收站');
   }, [activeDoc.id, setState, showToast]);
 

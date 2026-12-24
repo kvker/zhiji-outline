@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { DocItem, OutlineNode } from '../../types';
+import type { DocItem, MutateActiveDoc, OutlineNode, RequestFocus } from '../../types';
 import {
   findNode,
   flattenVisible,
@@ -24,14 +24,6 @@ import {
   type BatchAction,
   type PasteContext,
 } from './outlineOps';
-
-export type MutateActiveDoc = (
-  updater: (doc: DocItem) => DocItem,
-  recordUndo?: boolean,
-  bumpEpoch?: boolean
-) => void;
-
-export type RequestFocus = (nodeId: string, field?: 'text' | 'note', offset?: number) => void;
 
 export interface OutlineActionsParams {
   activeDoc: DocItem;
@@ -85,7 +77,7 @@ export function useOutlineActions({
       const result = splitNodeAt(activeDoc.nodes, nodeId, beforeHtml, afterHtml, atStart);
       if (!result) return;
       mutateActiveDoc((d) => ({ ...d, nodes: result.nodes }), true, true);
-      requestFocus(result.focusNodeId, 'text', result.outdented ? 0 : undefined);
+      requestFocus(result.focusNodeId, 'text', 0);
     },
     [activeDoc.nodes, mutateActiveDoc, requestFocus]
   );
@@ -106,8 +98,12 @@ export function useOutlineActions({
       const flat = flattenVisible(activeDoc.nodes, drilledId);
       const result = backspaceAtNodeStart(activeDoc.nodes, flat, nodeId);
       if (!result) return;
-      mutateActiveDoc((d) => ({ ...d, nodes: result.nodes }), true, true);
-      requestFocus(result.focusNodeId, 'text', result.focusOffset);
+      if (result.focusNodeId) {
+        mutateActiveDoc((d) => ({ ...d, nodes: result.nodes }), true, true);
+        requestFocus(result.focusNodeId, 'text', result.focusOffset);
+      } else {
+        mutateActiveDoc((d) => ({ ...d, nodes: result.nodes }), true);
+      }
     },
     [activeDoc.nodes, drilledId, mutateActiveDoc, requestFocus]
   );

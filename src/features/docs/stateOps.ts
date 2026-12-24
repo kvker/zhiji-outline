@@ -32,6 +32,12 @@ export function trashDoc(state: AppState, docId: string): AppState {
   };
 }
 
+export function trashDocFromTopBar(state: AppState, docId: string): AppState {
+  const nextDocs = state.docs.map((d) => (d.id === docId ? touch(d, { trashed: true }) : d));
+  const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
+  return { ...state, docs: nextDocs, activeDocId: fallback ? fallback.id : state.activeDocId };
+}
+
 export function restoreDoc(state: AppState, docId: string): AppState {
   return {
     ...state,

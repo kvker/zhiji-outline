@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import type { OutlineNode } from '../../types';
 import { findNode } from '../../utils/tree';
 import { inspectSelectionFormats } from '../../utils/richText';
-import type { FloatToolbarState } from '../../components/FloatingFormatBar';
+import type { FloatToolbarState } from '../../types';
 
 export interface FloatingFormatBarParams {
   docNodes: OutlineNode[];

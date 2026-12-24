@@ -4,7 +4,7 @@ import {
   buildConnectionPaths,
   buildSummaryBraces,
 } from '../src/features/mindmap/overlayGeometry';
-import type { LayoutBox, RectBounds } from '../src/components/mindmap/layout';
+import type { LayoutBox, RectBounds } from '../src/features/mindmap/layout';
 import type { MindmapSummary } from '../src/types';
 
 function box(id: string, overrides: Partial<LayoutBox> = {}): LayoutBox {
