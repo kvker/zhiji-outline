@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, Minus, Plus, Table2, X } from 'lucide-react';
 import type {
   DocItem,
@@ -10,16 +10,10 @@ import type {
   OutlineNode,
 } from '../types';
 import {
-  cloneSubtree,
-  createNode,
   findNode,
   stripHtml,
   uid,
 } from '../utils/tree';
-import {
-  parseClipboardToOutline,
-  serializeNodesToClipboard,
-} from '../utils/clipboardPaste';
 import {
   applyFormatBrushToNode,
   applyWholeNodeFormat,
@@ -33,12 +27,10 @@ import { MindmapRightToolbar } from './MindmapRightToolbar';
 import { MindmapBottomDock } from './MindmapBottomDock';
 import { MindmapContextMenu } from './MindmapContextMenu';
 import { createDefaultTable, InlineTableEditor } from './InlineTableEditor';
-import {
-  computeMindmapLayout,
-  curlyBracePath,
-  type LayoutBox,
-  type NodeSize,
-} from './mindmap/layout';
+import { useMindmapCanvas } from '../features/mindmap/useMindmapCanvas';
+import { useMindmapClipboard } from '../features/mindmap/useMindmapClipboard';
+import { useMindmapKeyboard } from '../features/mindmap/useMindmapKeyboard';
+import { badgePosition, buildConnectionPaths, buildSummaryBraces } from '../features/mindmap/overlayGeometry';
 
 interface MindmapViewProps {
   doc: DocItem;
@@ -114,16 +106,6 @@ export const MindmapView: React.FC<MindmapViewProps> = ({
   onOpenLightbox,
   onToast,
 }) => {
-  const stageRef = useRef<HTMLDivElement>(null);
-  const nodeElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
-  const [measuredSizes, setMeasuredSizes] = useState<Record<string, NodeSize>>({});
-  const lastCenteredKeyRef = useRef<string>('');
-
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [scale, setScale] = useState(1);
-  const [panning, setPanning] = useState(false);
-  const panOrigin = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-
   const [selectedId, setSelectedId] = useState<string>(() => doc.nodes[0]?.id || 'ROOT');
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -132,7 +114,6 @@ export const MindmapView: React.FC<MindmapViewProps> = ({
   const [noteDraft, setNoteDraft] = useState('');
   const [tableModalNodeId, setTableModalNodeId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
-  const [clipboardNode, setClipboardNode] = useState<OutlineNode | null>(null);
 
   // Cross-node connection mode
   const [connectingFromId, setConnectingFromId] = useState<string | null>(null);
@@ -153,85 +134,39 @@ export const MindmapView: React.FC<MindmapViewProps> = ({
   const rootTitle = drilledNode ? stripHtml(drilledNode.html) || '未命名主题' : doc.title || '无标题文档';
   const rootChildren = drilledNode ? drilledNode.children : doc.nodes;
 
-  const { boxes, edges, bounds, subtreeBounds } = useMemo(
-    () => computeMindmapLayout(rootTitle, rootChildren, structure, palette, measuredSizes),
-    [rootTitle, rootChildren, structure, palette, measuredSizes]
-  );
+  const {
+    stageRef,
+    nodeElsRef,
+    measureAllNodes,
+    pan,
+    scale,
+    setScale,
+    panning,
+    boxes,
+    edges,
+    bounds,
+    subtreeBounds,
+    boxById,
+    centerView,
+    beginPan,
+    movePan,
+    endPan,
+    handleWheel,
+  } = useMindmapCanvas({
+    docId: doc.id,
+    drilledId,
+    rootTitle,
+    rootChildren,
+    structure,
+    palette,
+    editingId,
+  });
 
-  // Real DOM measurement pass: measures EVERY node's true rendered offsetWidth & offsetHeight synchronously!
-  const measureAllNodes = useCallback(() => {
-    setMeasuredSizes((prev) => {
-      let changed = false;
-      const next: Record<string, NodeSize> = { ...prev };
-      for (const [id, el] of nodeElsRef.current.entries()) {
-        const w = Math.ceil(el.offsetWidth);
-        const h = Math.ceil(el.offsetHeight);
-        if (w > 8 && h > 8) {
-          const old = prev[id];
-          if (!old || Math.abs(old.w - w) > 1 || Math.abs(old.h - h) > 1) {
-            next[id] = { w, h };
-            changed = true;
-          }
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    measureAllNodes();
-  }, [rootTitle, rootChildren, structure.family, structure.nodeShape, palette.id, editingId, measureAllNodes]);
-
-  // ResizeObserver keeps measurements rock-solid when images load or fonts finish rendering
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measureAllNodes());
-    for (const el of nodeElsRef.current.values()) ro.observe(el);
-    return () => ro.disconnect();
-  }, [boxes.length, measureAllNodes]);
-
-  const boxById = useMemo(() => {
-    const m = new Map<string, LayoutBox>();
-    for (const b of boxes) m.set(b.id, b);
-    return m;
-  }, [boxes]);
+  const selectedNode = selectedId !== 'ROOT' ? findNode(doc.nodes, selectedId) : null;
+  const selectedSummary = selectedId !== 'ROOT' ? (doc.summaries || []).find((s) => s.targetNodeId === selectedId) : null;
 
   const connections = doc.connections || [];
   const summaries = doc.summaries || [];
-
-  const centerView = useCallback(
-    (fit = false) => {
-      const stage = stageRef.current;
-      if (!stage) return;
-      const sw = stage.clientWidth;
-      const sh = stage.clientHeight;
-      const contentW = Math.max(200, bounds.maxX - bounds.minX);
-      const contentH = Math.max(160, bounds.maxY - bounds.minY);
-      const nextScale = fit
-        ? Math.max(0.3, Math.min(1.05, Math.min((sw - 140) / contentW, (sh - 170) / contentH)))
-        : 1;
-      const cx = (bounds.minX + bounds.maxX) / 2;
-      const cy = (bounds.minY + bounds.maxY) / 2;
-      setScale(Number(nextScale.toFixed(2)));
-      setPan({
-        x: sw / 2 - cx * nextScale,
-        y: sh / 2 - cy * nextScale - 16,
-      });
-    },
-    [bounds]
-  );
-
-  // Auto-fit & center synchronously right after real DOM measurements settle whenever structure/doc/drill changes!
-  const centerKey = `${doc.id}|${drilledId || ''}|${structure.family}`;
-  useLayoutEffect(() => {
-    if (lastCenteredKeyRef.current === centerKey) return;
-    if (boxes.length > 0 && !measuredSizes['ROOT']) return;
-    lastCenteredKeyRef.current = centerKey;
-    centerView(true);
-  }, [centerKey, measuredSizes, boxes.length, centerView]);
-
-  const selectedNode = selectedId !== 'ROOT' ? findNode(doc.nodes, selectedId) : null;
-  const selectedSummary = selectedId !== 'ROOT' ? summaries.find((s) => s.targetNodeId === selectedId) : null;
 
   const startEditing = (id: string) => {
     setSelectedId(id);
@@ -301,382 +236,75 @@ export const MindmapView: React.FC<MindmapViewProps> = ({
     }
   };
 
-  const writeNodeToSystemClipboard = (node: OutlineNode) => {
-    const { html, plain } = serializeNodesToClipboard([node]);
-    try {
-      if (navigator.clipboard && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-        const item = new ClipboardItem({
-          'text/html': new Blob([html], { type: 'text/html' }),
-          'text/plain': new Blob([plain], { type: 'text/plain' }),
-        });
-        navigator.clipboard.write([item]).catch(() => {
-          navigator.clipboard.writeText?.(plain).catch(() => {});
-        });
-      } else {
-        navigator.clipboard?.writeText?.(plain).catch(() => {});
-      }
-    } catch {
-      // Fallback to in-app clipboardNode state
-    }
-  };
+  const editingBlocked = Boolean(
+    editingId || noteModalNodeId || tableModalNodeId || editingConnId || editingSummaryId
+  );
 
-  const handleCopySelected = (targetId = selectedId) => {
-    if (targetId === 'ROOT') return;
-    const n = findNode(doc.nodes, targetId);
-    if (!n) return;
-    setClipboardNode(cloneSubtree(n, true));
-    writeNodeToSystemClipboard(n);
-    onToast('已复制主题');
-  };
+  const { clipboardNode, handleCopySelected, handleCutSelected, handlePasteToSelected } = useMindmapClipboard({
+    doc,
+    drilledId,
+    selectedId,
+    setSelectedId,
+    editingBlocked,
+    onDeleteNode,
+    onPasteSubtree,
+    onPasteNodes,
+    onToast,
+  });
 
-  const handleCutSelected = (targetId = selectedId) => {
-    if (targetId === 'ROOT') return;
-    const n = findNode(doc.nodes, targetId);
-    if (!n) return;
-    setClipboardNode(cloneSubtree(n, true));
-    writeNodeToSystemClipboard(n);
-    onDeleteNode(targetId);
-    setSelectedId('ROOT');
-    onToast('已剪切主题');
-  };
-
-  const handlePasteToSelected = (targetId = selectedId) => {
-    if (!clipboardNode) return;
-    const newId = onPasteSubtree(targetId === 'ROOT' ? drilledId : targetId, clipboardNode);
-    setSelectedId(newId);
-    onToast('已粘贴主题');
-  };
-
-  // Native clipboard paste listener so ⌘+V from Mubu / Outliner / text directly pastes trees onto the selected Mindmap node!
-  useEffect(() => {
-    const onPaste = (e: ClipboardEvent) => {
-      if (editingId || noteModalNodeId || tableModalNodeId || editingConnId || editingSummaryId) return;
-      const targetEl = e.target as HTMLElement | null;
-      const tag = targetEl?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || targetEl?.isContentEditable) return;
-
-      const parsed = parseClipboardToOutline(e.clipboardData);
-      const targetParentId = selectedId === 'ROOT' ? drilledId : selectedId;
-
-      if (parsed?.kind === 'nodes' && parsed.nodes.length > 0) {
-        e.preventDefault();
-        const lastId = onPasteNodes(targetParentId, parsed.nodes);
-        if (lastId) setSelectedId(lastId);
-        return;
-      }
-      if (parsed?.kind === 'inline' && parsed.html) {
-        e.preventDefault();
-        const single = createNode({ html: parsed.html });
-        const lastId = onPasteNodes(targetParentId, [single]);
-        if (lastId) setSelectedId(lastId);
-        return;
-      }
-      if (clipboardNode) {
-        e.preventDefault();
-        const newId = onPasteSubtree(targetParentId, clipboardNode);
-        setSelectedId(newId);
-        onToast('已粘贴主题');
-      }
-    };
-    window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
-  }, [
+  useMindmapKeyboard({
     editingId,
     noteModalNodeId,
     tableModalNodeId,
     editingConnId,
     editingSummaryId,
-    selectedId,
-    drilledId,
-    clipboardNode,
-    onPasteNodes,
-    onPasteSubtree,
-    onToast,
-  ]);
-
-  // Full Mubu Mindmap keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (editingId || noteModalNodeId || tableModalNodeId || editingConnId || editingSummaryId) return;
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-
-      const meta = e.metaKey || e.ctrlKey;
-
-      if (e.key === 'Escape') {
-        if (connectingFromId) setConnectingFromId(null);
-        if (formatBrush) onSetFormatBrush(null);
-        if (contextMenu) setContextMenu(null);
-        return;
-      }
-
-      if (meta && !e.altKey && (e.key === '=' || e.key === '+')) {
-        e.preventDefault();
-        setScale((s) => Math.min(2.5, +(s + 0.1).toFixed(2)));
-        return;
-      }
-      if (meta && !e.altKey && e.key === '-') {
-        e.preventDefault();
-        setScale((s) => Math.max(0.3, +(s - 0.1).toFixed(2)));
-        return;
-      }
-      if (meta && !e.altKey && e.key === '0') {
-        e.preventDefault();
-        centerView(false);
-        return;
-      }
-
-      if (e.key === 'Tab' && e.shiftKey && selectedId !== 'ROOT') {
-        e.preventDefault();
-        const newParentId = onInsertParent(selectedId);
-        if (newParentId) {
-          setSelectedId(newParentId);
-          setEditingId(newParentId);
-          setEditDraft('');
-        }
-        return;
-      }
-      if (e.key === 'Tab' && !e.shiftKey) {
-        e.preventDefault();
-        const newId = onAddChild(selectedId === 'ROOT' ? drilledId : selectedId);
-        setSelectedId(newId);
-        setEditingId(newId);
-        setEditDraft('');
-        return;
-      }
-      if (e.key === 'Enter' && e.shiftKey && selectedNode) {
-        e.preventDefault();
-        setNoteModalNodeId(selectedNode.id);
-        setNoteDraft(selectedNode.note || '');
-        return;
-      }
-      if (e.key === 'Enter' && e.altKey && selectedNode) {
-        e.preventDefault();
-        onTriggerImagePicker(selectedNode.id);
-        return;
-      }
-      if (e.key === 'Enter' && !meta && selectedId !== 'ROOT') {
-        e.preventDefault();
-        const newId = onAddSibling(selectedId);
-        setSelectedId(newId);
-        setEditingId(newId);
-        setEditDraft('');
-        return;
-      }
-      if ((e.key === 'Backspace' || e.key === 'Delete') && selectedId !== 'ROOT') {
-        e.preventDefault();
-        onDeleteNode(selectedId);
-        setSelectedId('ROOT');
-        return;
-      }
-      if (e.key === ' ') {
-        e.preventDefault();
-        startEditing(selectedId);
-        return;
-      }
-
-      if (meta && !e.shiftKey && e.key.toLowerCase() === 'c' && selectedId !== 'ROOT') {
-        e.preventDefault();
-        handleCopySelected();
-        return;
-      }
-      if (meta && !e.shiftKey && e.key.toLowerCase() === 'x' && selectedId !== 'ROOT') {
-        e.preventDefault();
-        handleCutSelected();
-        return;
-      }
-      if (meta && !e.shiftKey && e.key.toLowerCase() === 'd' && selectedId !== 'ROOT') {
-        e.preventDefault();
-        const dupId = onDuplicateNode(selectedId);
-        if (dupId) setSelectedId(dupId);
-        return;
-      }
-
-      if (meta && e.key === '.' && selectedNode) {
-        e.preventDefault();
-        if (e.shiftKey) {
-          onToggleSiblingsCollapsed(selectedNode.id);
-        } else if (selectedNode.children.length > 0) {
-          onPatchNode(selectedNode.id, { collapsed: !selectedNode.collapsed }, false);
-        }
-        return;
-      }
-
-      if (meta && e.key === ']' && selectedId !== 'ROOT') {
-        e.preventDefault();
-        onDrillInto(selectedId);
-        return;
-      }
-      if (meta && e.key === '[' && drilledId) {
-        e.preventDefault();
-        onDrillInto(null);
-        return;
-      }
-
-      if (selectedNode) {
-        const low = e.key.toLowerCase();
-        if (meta && !e.shiftKey && !e.altKey && ['b', 'i', 'u'].includes(low)) {
-          e.preventDefault();
-          const map = { b: 'bold', i: 'italic', u: 'underline' } as const;
-          applyFormatToSelected({ type: map[low as 'b' | 'i' | 'u'] });
-          return;
-        }
-        if (meta && e.shiftKey && low === 'l') {
-          e.preventDefault();
-          onPatchNode(selectedNode.id, { checked: selectedNode.checked === null || selectedNode.checked === undefined ? false : null }, true);
-          return;
-        }
-        if (meta && e.shiftKey && low === 'k') {
-          e.preventDefault();
-          onPatchNode(selectedNode.id, { checked: !selectedNode.checked }, true);
-          return;
-        }
-        if (meta && e.shiftKey && low === 'x') {
-          e.preventDefault();
-          applyFormatToSelected({ type: 'cloze' });
-          return;
-        }
-        if (meta && e.shiftKey && low === 'c') {
-          e.preventDefault();
-          handleToggleFormatBrush(false);
-          return;
-        }
-        if (meta && e.shiftKey && low === 'v' && formatBrush) {
-          e.preventDefault();
-          onPatchNode(selectedNode.id, applyFormatBrushToNode(selectedNode, formatBrush), true);
-          if (!formatBrush.continuous) onSetFormatBrush(null);
-          return;
-        }
-        if (meta && e.altKey && low === 't') {
-          e.preventDefault();
-          handleToggleTable();
-          return;
-        }
-        if (e.altKey && !meta && low === 'l') {
-          e.preventDefault();
-          applyFormatToSelected({ type: 'code' });
-          return;
-        }
-        if (meta && e.altKey) {
-          const hlMap: Record<string, string> = { y: 'yellow', r: 'red', h: 'gray', g: 'green', b: 'blue', p: 'pink', c: 'cyan' };
-          if (hlMap[low]) {
-            e.preventDefault();
-            applyFormatToSelected({ type: 'highlight', key: hlMap[low] });
-            return;
-          }
-        }
-        if (e.altKey && !meta && !e.shiftKey) {
-          const tcMap: Record<string, string> = { r: 'red', y: 'orange', g: 'green', b: 'blue', p: 'purple', d: 'default' };
-          if (tcMap[low]) {
-            e.preventDefault();
-            applyFormatToSelected({ type: 'color', key: tcMap[low] });
-            return;
-          }
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
+    connectingFromId,
+    contextMenu,
+    formatBrush,
     selectedId,
     selectedNode,
-    editingId,
-    noteModalNodeId,
-    tableModalNodeId,
-    editingConnId,
-    editingSummaryId,
     drilledId,
-    connectingFromId,
-    formatBrush,
-    contextMenu,
-    clipboardNode,
+    setConnectingFromId,
+    setContextMenu,
+    setScale,
+    setSelectedId,
+    setEditingId,
+    setEditDraft,
+    setNoteModalNodeId,
+    setNoteDraft,
+    onSetFormatBrush,
+    onInsertParent,
+    onAddChild,
+    onAddSibling,
+    onDeleteNode,
+    onTriggerImagePicker,
+    startEditing,
+    handleCopySelected,
+    handleCutSelected,
+    onDuplicateNode,
+    onToggleSiblingsCollapsed,
+    onPatchNode,
+    onDrillInto,
+    applyFormatToSelected,
+    handleToggleFormatBrush,
+    handleToggleTable,
     centerView,
-  ]);
+  });
 
   const contextNode = contextMenu && contextMenu.nodeId !== 'ROOT' ? findNode(doc.nodes, contextMenu.nodeId) : null;
   const tableModalNode = tableModalNodeId ? findNode(doc.nodes, tableModalNodeId) : null;
 
   // Compute rendered cross-node connections (routes cleanly outside same-side siblings)
-  const renderedConnections = useMemo(() => {
-    return connections
-      .map((conn) => {
-        const a = boxById.get(conn.fromId);
-        const b = boxById.get(conn.toId);
-        if (!a || !b) return null;
-        const sameRightSide = a.side === 'right' && b.side === 'right' && Math.abs(a.x - b.x) < 120;
-        const sameLeftSide = a.side === 'left' && b.side === 'left' && Math.abs(a.x - b.x) < 120;
-
-        let sx: number;
-        let sy: number;
-        let ex: number;
-        let ey: number;
-        let cx: number;
-        let cy: number;
-
-        if (sameRightSide) {
-          sx = a.x + a.w + 4;
-          sy = a.y + a.h / 2;
-          ex = b.x + b.w + 8;
-          ey = b.y + b.h / 2;
-          cx = Math.max(a.x + a.w, b.x + b.w) + Math.min(115, Math.max(66, Math.abs(ey - sy) * 0.42));
-          cy = (sy + ey) / 2;
-        } else if (sameLeftSide) {
-          sx = a.x - 4;
-          sy = a.y + a.h / 2;
-          ex = b.x - 8;
-          ey = b.y + b.h / 2;
-          cx = Math.min(a.x, b.x) - Math.min(115, Math.max(66, Math.abs(ey - sy) * 0.42));
-          cy = (sy + ey) / 2;
-        } else {
-          const ax = a.x + a.w / 2;
-          const ay = a.y + a.h / 2;
-          const bx = b.x + b.w / 2;
-          const by = b.y + b.h / 2;
-          const dx = bx - ax;
-          const dy = by - ay;
-          const len = Math.max(1, Math.hypot(dx, dy));
-          sx = ax + (dx / len) * Math.min(a.w / 2, len / 3);
-          sy = ay + (dy / len) * Math.min(a.h / 2, len / 3);
-          ex = bx - (dx / len) * Math.min(b.w / 2 + 6, len / 3);
-          ey = by - (dy / len) * Math.min(b.h / 2 + 6, len / 3);
-          const bow = Math.min(90, Math.max(38, len * 0.22));
-          cx = (sx + ex) / 2 - (dy / len) * bow;
-          cy = (sy + ey) / 2 + (dx / len) * bow;
-        }
-
-        const midX = 0.25 * sx + 0.5 * cx + 0.25 * ex;
-        const midY = 0.25 * sy + 0.5 * cy + 0.25 * ey;
-        return {
-          conn,
-          d: `M ${sx} ${sy} Q ${cx} ${cy} ${ex} ${ey}`,
-          midX,
-          midY,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [connections, boxById]);
+  const renderedConnections = useMemo(
+    () => buildConnectionPaths(connections, boxById),
+    [connections, boxById]
+  );
 
   // Compute rendered summary brackets
-  const renderedSummaries = useMemo(() => {
-    return summaries
-      .map((sum) => {
-        const box = boxById.get(sum.targetNodeId);
-        const rect = subtreeBounds.get(sum.targetNodeId);
-        if (!box || !rect) return null;
-        const braceSide: 'left' | 'right' | 'up' | 'down' =
-          structure.family === 'org_down'
-            ? 'down'
-            : structure.family === 'org_up'
-              ? 'up'
-              : box.side === 'left'
-                ? 'left'
-                : 'right';
-        const geom = curlyBracePath(braceSide, rect);
-        return { sum, braceSide, ...geom };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [summaries, boxById, subtreeBounds, structure.family]);
+  const renderedSummaries = useMemo(
+    () => buildSummaryBraces(summaries, boxById, subtreeBounds, structure.family),
+    [summaries, boxById, subtreeBounds, structure.family]
+  );
 
   return (
     <div
@@ -697,30 +325,11 @@ export const MindmapView: React.FC<MindmapViewProps> = ({
           return;
         }
         setContextMenu(null);
-        setPanning(true);
-        panOrigin.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
+        beginPan(e);
       }}
-      onPointerMove={(e) => {
-        if (!panning || !panOrigin.current) return;
-        setPan({
-          x: panOrigin.current.panX + (e.clientX - panOrigin.current.x),
-          y: panOrigin.current.panY + (e.clientY - panOrigin.current.y),
-        });
-      }}
-      onPointerUp={() => {
-        setPanning(false);
-        panOrigin.current = null;
-      }}
-      onWheel={(e) => {
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          setScale((s) =>
-            Math.max(0.3, Math.min(2.5, Number((s + (e.deltaY < 0 ? 0.08 : -0.08)).toFixed(2))))
-          );
-        } else {
-          setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
-        }
-      }}
+      onPointerMove={movePan}
+      onPointerUp={endPan}
+      onWheel={handleWheel}
     >
       {/* Active Mode Banner: Connection Mode or Format Painter */}
       {(connectingFromId || formatBrush) && (
@@ -1022,25 +631,7 @@ export const MindmapView: React.FC<MindmapViewProps> = ({
               : sanitizeInlineHtml(n.html)
             : '';
 
-          // Exact stem-mounted badge coordinate (directly on the outgoing connector stem!)
-          const badgePos = (() => {
-            if (box.childDir === 'left') {
-              return { left: box.x - 21, top: box.y + box.h / 2 - 9 };
-            }
-            if (box.childDir === 'down') {
-              const cx = box.depth >= 1 && (structure.family === 'org_down' || structure.family === 'tree_right')
-                ? box.x + Math.min(26, box.w / 2)
-                : box.x + box.w / 2;
-              return { left: cx - 9, top: box.y + box.h + 4 };
-            }
-            if (box.childDir === 'up') {
-              const cx = box.depth >= 1 && structure.family === 'org_up'
-                ? box.x + Math.min(26, box.w / 2)
-                : box.x + box.w / 2;
-              return { left: cx - 9, top: box.y - 22 };
-            }
-            return { left: box.x + box.w + 4, top: box.y + box.h / 2 - 9 };
-          })();
+          const badgePos = badgePosition(box, structure.family);
 
           const hasKids = Boolean(n && n.children.length > 0);
           const isCollapsed = Boolean(n?.collapsed && hasKids);

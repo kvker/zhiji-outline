@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMindmapLayout, curlyBracePath } from '../src/components/mindmap/layout';
+import { computeMindmapLayout, curlyBracePath } from '../src/features/mindmap/layout';
 import { resolveMindmapTheme } from '../src/data/mindmapPresets';
 import { makeNode } from './factories';
 

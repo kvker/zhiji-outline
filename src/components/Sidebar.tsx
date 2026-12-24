@@ -1,20 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  FilePlus,
   FileText,
-  FileUp,
   Folder,
-  FolderInput,
   FolderOpen,
-  FolderPlus,
-  LayoutGrid,
   Monitor,
   Moon,
   MoreHorizontal,
   PanelLeftClose,
-  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -22,6 +16,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { DocItem, FolderItem, SidebarFilter } from '../types';
+import { useSidebarMenus } from '../features/sidebar/useSidebarMenus';
+import { useSidebarDrag } from '../features/sidebar/useSidebarDrag';
+import { childFolders, docsInFolder, partitionSidebarDocs } from '../features/sidebar/sidebarModel';
+import { SidebarMenus } from './SidebarMenus';
 
 interface SidebarProps {
   open: boolean;
@@ -80,90 +78,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenGlobalSearch,
   onSetTheme,
 }) => {
-  // '+' creation popover
-  const [allDocsMenu, setAllDocsMenu] = useState<{ x: number; y: number } | null>(null);
-  const [renamingAllDocs, setRenamingAllDocs] = useState(false);
-  const [allDocsVal, setAllDocsVal] = useState(allDocsLabel);
-  const [createMenu, setCreateMenu] = useState<{
-    folderId: string | null;
-    x: number;
-    y: number;
-  } | null>(null);
-  const [importSubOpen, setImportSubOpen] = useState(false);
-  const [themeMenu, setThemeMenu] = useState<{ x: number; y: number } | null>(null);
-
-  // Doc & Folder context menus
-  const [menuDoc, setMenuDoc] = useState<{ id: string; x: number; y: number } | null>(null);
-  const [moveSubOpen, setMoveSubOpen] = useState(false);
-  const [menuFolder, setMenuFolder] = useState<{ id: string; x: number; y: number } | null>(null);
-
-  // Inline rename for both Docs and Folders (ZERO window.prompt!)
-  const [renamingDocId, setRenamingDocId] = useState<string | null>(null);
-  const [renameDocVal, setRenameDocVal] = useState('');
-  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
-  const [renameFolderVal, setRenameFolderVal] = useState('');
-
-  // Drag-and-drop doc into folder
-  const [draggingDocId, setDraggingDocId] = useState<string | null>(null);
-  const [dropFolderTarget, setDropFolderTarget] = useState<string | 'ROOT' | null>(null);
-
   const [allExpanded, setAllExpanded] = useState(true);
 
-  const activeRegularDocs = docs.filter((d) => !d.trashed);
-  const trashedDocs = docs.filter((d) => d.trashed);
-  const rootDocs = activeRegularDocs.filter((d) => !d.folderId);
+  const menus = useSidebarMenus({
+    allDocsLabel,
+    docs,
+    folders,
+    onSelectFilter,
+    onCreateFolder,
+    onRenameDoc,
+    onRenameFolder,
+    onRenameAllDocs,
+    onExpandAll: () => setAllExpanded(true),
+  });
+  const {
+    renamingAllDocs,
+    allDocsVal,
+    createMenu,
+    themeMenu,
+    menuDoc,
+    menuFolder,
+    renamingDocId,
+    renameDocVal,
+    renamingFolderId,
+    renameFolderVal,
+    setAllDocsVal,
+    setRenamingAllDocs,
+    setRenameDocVal,
+    setRenamingDocId,
+    setRenameFolderVal,
+    setRenamingFolderId,
+    openCreateDropdown,
+    commitDocRename,
+    commitFolderRename,
+    openAllDocsMenu,
+    openDocMenu,
+    openFolderMenu,
+    toggleThemeMenu,
+    commitAllDocsRename,
+  } = menus;
 
-  useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setCreateMenu(null);
-        setImportSubOpen(false);
-        setMenuDoc(null);
-        setMoveSubOpen(false);
-        setMenuFolder(null);
-        setThemeMenu(null);
-        setAllDocsMenu(null);
-      }
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, []);
+  const drag = useSidebarDrag(onMoveDocToFolder);
+  const {
+    draggingDocId,
+    dropFolderTarget,
+    startDocDrag,
+    endDocDrag,
+    dragOverFolder,
+    dropOnFolder,
+    setDropFolderTarget,
+  } = drag;
 
-  const openCreateDropdown = (e: React.MouseEvent, folderId: string | null) => {
-    e.stopPropagation();
-    const r = e.currentTarget.getBoundingClientRect();
-    setMenuDoc(null);
-    setMenuFolder(null);
-    setImportSubOpen(false);
-    setCreateMenu({
-      folderId,
-      x: Math.min(r.left, window.innerWidth - 220),
-      y: Math.min(r.bottom + 6, window.innerHeight - 210),
-    });
-  };
-
-  const triggerCreateFolderInline = (parentId: string | null) => {
-    setCreateMenu(null);
-    setImportSubOpen(false);
-    setMenuFolder(null);
-    onSelectFilter('all');
-    setAllExpanded(true);
-    const newId = onCreateFolder(parentId);
-    setRenamingFolderId(newId);
-    setRenameFolderVal('未命名文件夹');
-  };
-
-  const commitDocRename = (docId: string) => {
-    const trimmed = renameDocVal.trim();
-    if (trimmed) onRenameDoc(docId, trimmed);
-    setRenamingDocId(null);
-  };
-
-  const commitFolderRename = (folderId: string) => {
-    const trimmed = renameFolderVal.trim() || '未命名文件夹';
-    onRenameFolder(folderId, trimmed);
-    setRenamingFolderId(null);
-  };
+  const { activeDocs: activeRegularDocs, trashedDocs, rootDocs } = partitionSidebarDocs(docs);
 
   const renderDocRow = (doc: DocItem, depth = 0) => {
     const isActive = doc.id === activeDocId && filter !== 'trash';
@@ -179,24 +145,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         tabIndex={0}
         draggable={!isRenaming}
         onDragStart={(e) => {
-          setDraggingDocId(doc.id);
+          startDocDrag(doc.id);
           e.dataTransfer.effectAllowed = 'move';
         }}
-        onDragEnd={() => {
-          setDraggingDocId(null);
-          setDropFolderTarget(null);
-        }}
+        onDragEnd={endDocDrag}
         onClick={() => !isRenaming && onSelectDoc(doc.id)}
         onContextMenu={(e) => {
           if (isRenaming) return;
           e.preventDefault();
           e.stopPropagation();
-          setCreateMenu(null);
-          setMenuFolder(null);
-          setMoveSubOpen(false);
-          setThemeMenu(null);
-          setAllDocsMenu(null);
-          setMenuDoc({ id: doc.id, x: Math.min(e.clientX, window.innerWidth - 200), y: e.clientY });
+          openDocMenu(doc.id, e.clientX, e.clientY);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !isRenaming) onSelectDoc(doc.id);
@@ -232,10 +190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={(e) => {
                 e.stopPropagation();
                 const r = e.currentTarget.getBoundingClientRect();
-                setCreateMenu(null);
-                setMenuFolder(null);
-                setMoveSubOpen(false);
-                setMenuDoc({ id: doc.id, x: Math.min(r.right + 4, window.innerWidth - 200), y: r.top });
+                openDocMenu(doc.id, r.right + 4, r.top);
               }}
             >
               <MoreHorizontal size={14} />
@@ -247,10 +202,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const renderFolderTree = (parentId: string | null, depth = 0): React.ReactNode => {
-    const childFolders = folders.filter((f) => (f.parentId || null) === parentId);
-    return childFolders.map((folder) => {
-      const folderDocs = activeRegularDocs.filter((d) => d.folderId === folder.id);
-      const subFolders = folders.filter((f) => (f.parentId || null) === folder.id);
+    return childFolders(folders, parentId).map((folder) => {
+      const folderDocs = docsInFolder(activeRegularDocs, folder.id);
+      const subFolders = childFolders(folders, folder.id);
       const isRenaming = renamingFolderId === folder.id;
       const isDropOver = dropFolderTarget === folder.id;
       const isEmpty = folderDocs.length === 0 && subFolders.length === 0;
@@ -268,27 +222,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               if (isRenaming) return;
               e.preventDefault();
               e.stopPropagation();
-              setCreateMenu(null);
-              setMenuDoc(null);
-              setThemeMenu(null);
-              setAllDocsMenu(null);
-              setMenuFolder({ id: folder.id, x: Math.min(e.clientX, window.innerWidth - 200), y: e.clientY });
+              openFolderMenu(folder.id, e.clientX, e.clientY);
             }}
             onDragOver={(e) => {
               if (!draggingDocId) return;
               e.preventDefault();
-              setDropFolderTarget(folder.id);
+              dragOverFolder(folder.id);
             }}
             onDragLeave={() => {
               if (dropFolderTarget === folder.id) setDropFolderTarget(null);
             }}
             onDrop={(e) => {
               e.preventDefault();
-              if (draggingDocId) {
-                onMoveDocToFolder(draggingDocId, folder.id);
-              }
-              setDraggingDocId(null);
-              setDropFolderTarget(null);
+              dropOnFolder(folder.id);
             }}
           >
             <span style={{ display: 'inline-flex', opacity: 0.65, flexShrink: 0 }}>
@@ -348,9 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={(e) => {
                     e.stopPropagation();
                     const r = e.currentTarget.getBoundingClientRect();
-                    setCreateMenu(null);
-                    setMenuDoc(null);
-                    setMenuFolder({ id: folder.id, x: Math.min(r.right + 4, window.innerWidth - 200), y: r.top });
+                    openFolderMenu(folder.id, r.right + 4, r.top);
                   }}
                 >
                   <MoreHorizontal size={13} />
@@ -435,28 +379,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onSelectFilter('all');
             setAllExpanded((v) => !v);
           }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setCreateMenu(null);
-            setMenuDoc(null);
-            setMenuFolder(null);
-            setThemeMenu(null);
-            setAllDocsMenu({ x: Math.min(e.clientX, window.innerWidth - 170), y: e.clientY });
-          }}
+          onContextMenu={openAllDocsMenu}
           onDragOver={(e) => {
             if (!draggingDocId) return;
             e.preventDefault();
-            setDropFolderTarget('ROOT');
+            dragOverFolder('ROOT');
           }}
           onDragLeave={() => {
             if (dropFolderTarget === 'ROOT') setDropFolderTarget(null);
           }}
           onDrop={(e) => {
             e.preventDefault();
-            if (draggingDocId) onMoveDocToFolder(draggingDocId, null);
-            setDraggingDocId(null);
-            setDropFolderTarget(null);
+            dropOnFolder('ROOT');
           }}
         >
           <Folder size={16} strokeWidth={1.65} style={{ opacity: 0.8 }} />
@@ -468,15 +402,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               value={allDocsVal}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setAllDocsVal(e.target.value)}
-              onBlur={() => {
-                onRenameAllDocs(allDocsVal.trim() || '全部文档');
-                setRenamingAllDocs(false);
-              }}
+              onBlur={() => commitAllDocsRename(allDocsVal)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  onRenameAllDocs(allDocsVal.trim() || '全部文档');
-                  setRenamingAllDocs(false);
+                  commitAllDocsRename(allDocsVal);
                 }
                 if (e.key === 'Escape') {
                   e.preventDefault();
@@ -578,20 +508,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title="外观主题"
           aria-label="外观主题"
           data-testid="theme-menu-btn"
-          onClick={(e) => {
-            if (themeMenu) {
-              setThemeMenu(null);
-              return;
-            }
-            const r = e.currentTarget.getBoundingClientRect();
-            setCreateMenu(null);
-            setMenuDoc(null);
-            setMenuFolder(null);
-            setThemeMenu({
-              x: Math.max(8, r.left),
-              y: Math.max(8, r.top - 116),
-            });
-          }}
+          onClick={toggleThemeMenu}
         >
           {theme === 'system' ? (
             <Monitor size={15} strokeWidth={1.65} />
@@ -604,361 +521,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {allDocsMenu && (
-        <>
-          <div
-            style={{ position: 'fixed', inset: 0, zIndex: 75 }}
-            onClick={() => setAllDocsMenu(null)}
-          />
-          <div
-            className="menu-popover"
-            data-testid="all-docs-context-menu"
-            style={{ left: allDocsMenu.x, top: Math.min(allDocsMenu.y, window.innerHeight - 80), minWidth: 140 }}
-          >
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="all-docs-menu-rename"
-              onClick={() => {
-                setAllDocsVal(allDocsLabel);
-                setRenamingAllDocs(true);
-                setAllDocsMenu(null);
-              }}
-            >
-              <Pencil size={14} />
-              <span>重命名</span>
-            </button>
-          </div>
-        </>
-      )}
-
-      {themeMenu && (
-        <>
-          <div
-            style={{ position: 'fixed', inset: 0, zIndex: 75 }}
-            onClick={() => setThemeMenu(null)}
-          />
-          <div
-            className="menu-popover"
-            data-testid="theme-menu"
-            style={{ left: themeMenu.x, top: themeMenu.y, minWidth: 150 }}
-          >
-            {([
-              ['system', '跟随系统', Monitor],
-              ['light', '浅色', Sun],
-              ['dark', '深色', Moon],
-            ] as const).map(([key, label, Icon]) => (
-              <button
-                key={key}
-                type="button"
-                className="menu-item"
-                data-testid={`theme-option-${key}`}
-                style={theme === key ? { color: 'var(--accent)', fontWeight: 600 } : undefined}
-                onClick={() => {
-                  onSetTheme(key);
-                  setThemeMenu(null);
-                }}
-              >
-                <Icon size={15} strokeWidth={1.65} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* '+' Creation Dropdown */}
-      {createMenu && (
-        <>
-          <div
-            style={{ position: 'fixed', inset: 0, zIndex: 75 }}
-            onClick={() => {
-              setCreateMenu(null);
-              setImportSubOpen(false);
-            }}
-          />
-          <div
-            className="menu-popover"
-            data-testid="create-dropdown-menu"
-            style={{ left: createMenu.x, top: createMenu.y, minWidth: 196 }}
-          >
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="create-menu-new-doc"
-              onMouseEnter={() => setImportSubOpen(false)}
-              onClick={() => {
-                const target = createMenu.folderId;
-                setCreateMenu(null);
-                setAllExpanded(true);
-                onNewDoc(target);
-              }}
-            >
-              <FilePlus size={16} strokeWidth={1.65} />
-              <span>新建文档</span>
-            </button>
-
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="create-menu-new-folder"
-              onMouseEnter={() => setImportSubOpen(false)}
-              onClick={() => triggerCreateFolderInline(createMenu.folderId)}
-            >
-              <FolderPlus size={16} strokeWidth={1.65} />
-              <span>新建文件夹</span>
-            </button>
-
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="create-menu-import"
-              onMouseEnter={() => setImportSubOpen(true)}
-              onClick={() => setImportSubOpen(true)}
-            >
-              <FileUp size={16} strokeWidth={1.65} />
-              <span>导入文件</span>
-              <ChevronRight size={14} style={{ marginLeft: 'auto', opacity: 0.6 }} />
-            </button>
-
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="create-menu-template"
-              onMouseEnter={() => setImportSubOpen(false)}
-              onClick={() => {
-                const target = createMenu.folderId;
-                setCreateMenu(null);
-                onOpenTemplateGallery(target);
-              }}
-            >
-              <LayoutGrid size={16} strokeWidth={1.65} />
-              <span>从模板创建</span>
-            </button>
-          </div>
-
-          {importSubOpen && (
-            <div
-              className="menu-popover"
-              data-testid="create-menu-import-sub"
-              style={{
-                left: Math.min(createMenu.x + 200, window.innerWidth - 200),
-                top: createMenu.y + 66,
-                minWidth: 186,
-              }}
-            >
-              <button
-                type="button"
-                className="menu-item"
-                data-testid="import-format-md"
-                onClick={() => {
-                  const target = createMenu.folderId;
-                  setCreateMenu(null);
-                  setImportSubOpen(false);
-                  onOpenImportFile('md', target);
-                }}
-              >
-                <FileText size={15} />
-                <span>Markdown (.md)</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                data-testid="import-format-opml"
-                onClick={() => {
-                  const target = createMenu.folderId;
-                  setCreateMenu(null);
-                  setImportSubOpen(false);
-                  onOpenImportFile('opml', target);
-                }}
-              >
-                <FileText size={15} />
-                <span>幕布 / OPML (.opml)</span>
-              </button>
-              <button
-                type="button"
-                className="menu-item"
-                data-testid="import-format-txt"
-                onClick={() => {
-                  const target = createMenu.folderId;
-                  setCreateMenu(null);
-                  setImportSubOpen(false);
-                  onOpenImportFile('txt', target);
-                }}
-              >
-                <FileText size={15} />
-                <span>纯文本 (.txt)</span>
-              </button>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Folder context menu */}
-      {menuFolder && (
-        <>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 75 }} onClick={() => setMenuFolder(null)} />
-          <div
-            className="menu-popover"
-            data-testid="folder-context-menu"
-            style={{ left: menuFolder.x, top: Math.min(menuFolder.y, window.innerHeight - 210), minWidth: 176 }}
-          >
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="folder-menu-rename"
-              onClick={() => {
-                const target = folders.find((f) => f.id === menuFolder.id);
-                setRenameFolderVal(target?.name || '');
-                setRenamingFolderId(menuFolder.id);
-                setMenuFolder(null);
-              }}
-            >
-              <Pencil size={14} />
-              <span>重命名</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="folder-menu-new-doc"
-              onClick={() => {
-                const fid = menuFolder.id;
-                setMenuFolder(null);
-                onNewDoc(fid);
-              }}
-            >
-              <FilePlus size={14} />
-              <span>新建文档</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="folder-menu-new-sub"
-              onClick={() => triggerCreateFolderInline(menuFolder.id)}
-            >
-              <FolderPlus size={14} />
-              <span>新建子文件夹</span>
-            </button>
-            <div className="menu-divider" />
-            <button
-              type="button"
-              className="menu-item danger"
-              data-testid="folder-menu-delete"
-              onClick={() => {
-                onDeleteFolder(menuFolder.id);
-                setMenuFolder(null);
-              }}
-            >
-              <Trash2 size={14} />
-              <span>删除文件夹</span>
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* Document context menu */}
-      {menuDoc && (
-        <>
-          <div
-            style={{ position: 'fixed', inset: 0, zIndex: 75 }}
-            onClick={() => {
-              setMenuDoc(null);
-              setMoveSubOpen(false);
-            }}
-          />
-          <div
-            className="menu-popover"
-            style={{ left: menuDoc.x, top: Math.min(menuDoc.y, window.innerHeight - 240), minWidth: 184 }}
-          >
-            <button
-              type="button"
-              className="menu-item"
-              onMouseEnter={() => setMoveSubOpen(false)}
-              onClick={() => {
-                const target = docs.find((d) => d.id === menuDoc.id);
-                setRenameDocVal(target?.title || '');
-                setRenamingDocId(menuDoc.id);
-                setMenuDoc(null);
-              }}
-            >
-              <Pencil size={14} />
-              <span>重命名</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              onMouseEnter={() => setMoveSubOpen(true)}
-              onClick={() => setMoveSubOpen(true)}
-            >
-              <FolderInput size={14} />
-              <span>移动到文件夹</span>
-              <ChevronRight size={13} style={{ marginLeft: 'auto', opacity: 0.6 }} />
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              onMouseEnter={() => setMoveSubOpen(false)}
-              onClick={() => {
-                onDuplicateDoc(menuDoc.id);
-                setMenuDoc(null);
-              }}
-            >
-              <span>创建副本</span>
-            </button>
-            <div className="menu-divider" />
-            <button
-              type="button"
-              className="menu-item danger"
-              onClick={() => {
-                onTrashDoc(menuDoc.id);
-                setMenuDoc(null);
-              }}
-            >
-              <Trash2 size={14} />
-              <span>移入回收站</span>
-            </button>
-          </div>
-
-          {moveSubOpen && (
-            <div
-              className="menu-popover"
-              style={{
-                left: Math.min(menuDoc.x + 188, window.innerWidth - 190),
-                top: Math.min(menuDoc.y + 62, window.innerHeight - 220),
-                minWidth: 176,
-              }}
-            >
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  onMoveDocToFolder(menuDoc.id, null);
-                  setMenuDoc(null);
-                  setMoveSubOpen(false);
-                }}
-              >
-                <Folder size={14} />
-                <span>{allDocsLabel}（根目录）</span>
-              </button>
-              {folders.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className="menu-item"
-                  onClick={() => {
-                    onMoveDocToFolder(menuDoc.id, f.id);
-                    setMenuDoc(null);
-                    setMoveSubOpen(false);
-                  }}
-                >
-                  <Folder size={14} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </>
-      )}
+      <SidebarMenus
+        menus={menus}
+        folders={folders}
+        allDocsLabel={allDocsLabel}
+        theme={theme}
+        onNewDoc={onNewDoc}
+        onOpenImportFile={onOpenImportFile}
+        onOpenTemplateGallery={onOpenTemplateGallery}
+        onDeleteFolder={onDeleteFolder}
+        onDuplicateDoc={onDuplicateDoc}
+        onTrashDoc={onTrashDoc}
+        onMoveDocToFolder={onMoveDocToFolder}
+        onSetTheme={onSetTheme}
+        setAllExpanded={setAllExpanded}
+      />
     </aside>
   );
 };
