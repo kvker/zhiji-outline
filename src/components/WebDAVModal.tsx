@@ -165,7 +165,7 @@ export const WebDAVModal: React.FC<{
       if (result.kind === 'conflict') {
         setConflict(true);
         setMessage({ kind: 'warn', text: '本地和云端都有修改，请选择保留哪一边：' });
-      } else if (result.kind === 'pulled' && result.state) {
+      } else if ((result.kind === 'pulled' || result.kind === 'merged') && result.state) {
         onApplyRemote(result.state);
         setMessage({ kind: 'ok', text: result.message });
         onToast(result.message);
@@ -187,7 +187,7 @@ export const WebDAVModal: React.FC<{
       const cfg = await persist();
       const result = await syncNow(cfg, getState(), direction);
       await refreshMeta();
-      if (result.kind === 'pulled' && result.state) {
+      if ((result.kind === 'pulled' || result.kind === 'merged') && result.state) {
         onApplyRemote(result.state);
       }
       setConflict(false);
@@ -218,8 +218,8 @@ export const WebDAVModal: React.FC<{
         </div>
         <div className="modal-body">
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: 14 }}>
-            本地数据仍保存在浏览器 IndexedDB；配置 WebDAV 后，会自动把整份笔记同步到你的 WebDAV 目录（默认
-            <code style={{ margin: '0 3px' }}>caihe/note-data.json</code>）。在线时以云端为准（云端更新会自动覆盖本地）；离线时以本地 IndexedDB 为准，恢复联网后自动推到云端。
+            本地数据仍保存在浏览器 IndexedDB；配置 WebDAV 后，会自动把笔记同步到你的 WebDAV 目录（默认
+            <code style={{ margin: '0 3px' }}>caihe/note-data.json</code>）。每次同步会把云端与本地做**不丢数据的合并**：两边新增的文档都保留，同名文档后加入的自动追加「--2」「--3」后缀，重名/版本差异留着由你手动清理；不会强制用一边覆盖另一边。
           </div>
 
           {!loaded ? (

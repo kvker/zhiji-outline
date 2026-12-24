@@ -1,5 +1,5 @@
 import { createStore, get, set } from 'idb-keyval';
-import type { AppState } from './types';
+import type { AppState, DocItem, FolderItem, TemplateItem } from './types';
 
 export interface WebDAVConfig {
   url: string;
@@ -28,7 +28,7 @@ export interface RemoteEnvelope {
 
 export type SyncResult =
   | {
-      kind: 'noop' | 'created' | 'pushed' | 'pulled';
+      kind: 'noop' | 'created' | 'pushed' | 'pulled' | 'merged';
       message: string;
       state?: AppState;
       hash?: string;
@@ -209,8 +209,7 @@ function stableSerialize(value: unknown): string {
     .join(',')}}`;
 }
 
-export async function hashState(state: AppState): Promise<string> {
-  const text = stableSerialize(state);
+export async function hashText(text: string): Promise<string> {
   try {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
     return Array.from(new Uint8Array(digest))
@@ -227,6 +226,158 @@ export async function hashState(state: AppState): Promise<string> {
     }
     return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}${text.length.toString(16)}`;
   }
+}
+
+export async function hashState(state: AppState): Promise<string> {
+  return hashText(stableSerialize(state));
+}
+
+function quickHash(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
+
+/** 只比较笔记内容（文档/文件夹/模板/删除标记），忽略各自设备的界面偏好 */
+export async function hashContent(state: AppState): Promise<string> {
+  const sorted = <T extends { id: string }>(arr: T[] | undefined): T[] =>
+    [...(arr || [])].sort((a, b) => a.id.localeCompare(b.id));
+  return hashText(
+    stableSerialize({
+      docs: sorted(state.docs),
+      folders: sorted(state.folders),
+      customTemplates: sorted(state.customTemplates),
+      deletedDocIds: [...(state.deletedDocIds || [])].sort(),
+    })
+  );
+}
+
+function docBodyForCompare(doc: DocItem): string {
+  const { title: _title, trashed: _trashed, updatedAt: _updatedAt, ...rest } = doc;
+  return stableSerialize(rest);
+}
+
+/** 不丢数据的合并：两边文档取并集；同 id 内容不同则保留两份（副本 id 确定化）；同名追加 --2/--3 */
+export function mergeStates(local: AppState, remote: AppState): AppState {
+  const deleted = new Set<string>([...(local.deletedDocIds || []), ...(remote.deletedDocIds || [])]);
+
+  const byId = new Map<string, Map<string, DocItem[]>>();
+  const idOrder: string[] = [];
+  for (const src of [local.docs, remote.docs]) {
+    for (const doc of src || []) {
+      if (deleted.has(doc.id)) continue;
+      const sig = quickHash(docBodyForCompare(doc));
+      let sigMap = byId.get(doc.id);
+      if (!sigMap) {
+        sigMap = new Map();
+        byId.set(doc.id, sigMap);
+        idOrder.push(doc.id);
+      }
+      const variants = sigMap.get(sig) || [];
+      variants.push(doc);
+      sigMap.set(sig, variants);
+    }
+  }
+
+  const usedIds = new Set<string>(byId.keys());
+  const mergedDocs: DocItem[] = [];
+  for (const origId of idOrder) {
+    const sigMap = byId.get(origId)!;
+    const clusters = Array.from(sigMap.entries()).map(([sig, variants]) => {
+      const sorted = variants
+        .slice()
+        .sort(
+          (a, b) =>
+            (b.updatedAt || 0) - (a.updatedAt || 0) ||
+            (a.title || '').localeCompare(b.title || '') ||
+            a.id.localeCompare(b.id)
+        );
+      const base = sorted[0];
+      return {
+        sig,
+        latest: Math.max(...variants.map((v) => v.updatedAt || 0)),
+        doc: {
+          ...base,
+          updatedAt: Math.max(...variants.map((v) => v.updatedAt || 0)),
+        },
+      };
+    });
+    clusters.sort((a, b) => b.latest - a.latest || a.sig.localeCompare(b.sig));
+    clusters.forEach((cluster, idx) => {
+      let id = origId;
+      if (idx > 0) {
+        const stem = `${origId}--${cluster.sig.slice(0, 8)}`;
+        let candidate = stem;
+        let n = 2;
+        while (usedIds.has(candidate)) candidate = `${stem}-${n++}`;
+        usedIds.add(candidate);
+        id = candidate;
+      }
+      mergedDocs.push({ ...cluster.doc, id });
+    });
+  }
+
+  // 同名文档（未在回收站）：按创建时间先后，后来的加 --2 / --3 后缀
+  const usedTitles = new Set<string>();
+  const titleOrder = mergedDocs
+    .filter((d) => !d.trashed && (d.title || '').trim())
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id.localeCompare(b.id));
+  for (const doc of titleOrder) {
+    const baseTitle = doc.title;
+    let candidate = baseTitle;
+    let n = 2;
+    while (usedTitles.has(candidate)) candidate = `${baseTitle}--${n++}`;
+    if (candidate !== doc.title) doc.title = candidate;
+    usedTitles.add(candidate);
+  }
+
+  // 文件夹并集；同 id 不同名字时按序列化结果确定性取一个
+  const folderMap = new Map<string, FolderItem>();
+  for (const src of [local.folders, remote.folders]) {
+    for (const folder of src || []) {
+      const existing = folderMap.get(folder.id);
+      if (!existing) {
+        folderMap.set(folder.id, { ...folder });
+      } else if (stableSerialize(existing) !== stableSerialize(folder)) {
+        if (stableSerialize(folder) < stableSerialize(existing)) {
+          folderMap.set(folder.id, { ...folder });
+        }
+      }
+    }
+  }
+
+  // 模板并集（同 id 不同内容取确定性一个）
+  const templateMap = new Map<string, TemplateItem>();
+  for (const src of [local.customTemplates, remote.customTemplates]) {
+    for (const tpl of src || []) {
+      const existing = templateMap.get(tpl.id);
+      if (!existing) {
+        templateMap.set(tpl.id, { ...tpl });
+      } else if (stableSerialize(existing) !== stableSerialize(tpl)) {
+        if (stableSerialize(tpl) < stableSerialize(existing)) {
+          templateMap.set(tpl.id, { ...tpl });
+        }
+      }
+    }
+  }
+
+  const activeDocId = mergedDocs.some((d) => d.id === local.activeDocId && !d.trashed)
+    ? local.activeDocId
+    : mergedDocs.find((d) => !d.trashed)?.id || local.activeDocId;
+
+  return {
+    ...local,
+    docs: mergedDocs,
+    folders: Array.from(folderMap.values()),
+    customTemplates: Array.from(templateMap.values()),
+    deletedDocIds: Array.from(deleted).sort(),
+    activeDocId,
+  };
 }
 
 async function ensureDir(cfg: WebDAVConfig): Promise<void> {
@@ -418,77 +569,81 @@ export async function syncNow(
     };
   }
 
-  const localHash = await hashState(state);
-  const remote = await getRemote(cfg);
+  // 合并模式：始终拉取云端与本地合并，不设权威；云端没有的内容会补推到云端
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const remote = await getRemote(cfg);
 
-  if (!remote.exists) {
-    const envelope = buildEnvelope(state, 1, meta.deviceId);
-    const written = await putRemote(cfg, envelope, {});
-    meta.lastSyncedHash = written.hash;
-    meta.lastRemoteEtag = written.etag;
-    meta.lastSyncedAt = Date.now();
-    meta.pendingLocal = false;
-    await set(META_KEY, meta, store);
-    return {
-      kind: 'created',
-      message: '已创建云端同步数据',
-      hash: written.hash,
-      etag: written.etag,
-    };
-  }
-
-  const remoteHash = remote.hash!;
-  if (remoteHash === localHash) {
-    meta.lastSyncedHash = remoteHash;
-    meta.lastRemoteEtag = remote.etag;
-    meta.lastSyncedAt = Date.now();
-    meta.pendingLocal = false;
-    await set(META_KEY, meta, store);
-    return {
-      kind: 'noop',
-      message: '已是最新（本地与云端一致）',
-      hash: localHash,
-      etag: remote.etag,
-    };
-  }
-
-  const baseline = meta.lastSyncedHash;
-  const localDirty = baseline !== localHash;
-  const remoteChanged = baseline !== remoteHash;
-  // 离线期间本地改过（pendingLocal）：恢复联网后本地为准，直接推到云端
-  const preferLocal = Boolean(meta.pendingLocal);
-
-  const pullRemote = async (): Promise<SyncResult> => {
-    if (localDirty) await saveLocalBackup('pull-overwrite-local', state);
-    meta.lastSyncedHash = remoteHash;
-    meta.lastRemoteEtag = remote.etag;
-    meta.lastSyncedAt = Date.now();
-    meta.pendingLocal = false;
-    await set(META_KEY, meta, store);
-    return {
-      kind: 'pulled',
-      message: '云端已更新，已覆盖本地',
-      state: remote.envelope!.state,
-      hash: remoteHash,
-      etag: remote.etag,
-    };
-  };
-
-  // 在线状态：云端是权威，远端有变化就立刻覆盖本地（无需手动冲突选择）
-  if (remoteChanged && !preferLocal) {
-    return pullRemote();
-  }
-
-  // 本地有改动且（远端未变 或 离线后恢复联网本地为准）→ 推到云端
-  if (localDirty || preferLocal) {
-    const envelope = buildEnvelope(state, (remote.envelope?.rev || 0) + 1, meta.deviceId);
-    try {
-      const written = await putRemote(cfg, envelope, { etag: preferLocal ? null : remote.etag });
+    if (!remote.exists || !remote.envelope) {
+      const envelope = buildEnvelope(state, 1, meta.deviceId);
+      const written = await putRemote(cfg, envelope, { ifNoneMatch: true }).catch(async (err) => {
+        if (err instanceof SyncError && err.code === 'precondition') return null;
+        throw err;
+      });
+      if (!written) continue;
       meta.lastSyncedHash = written.hash;
       meta.lastRemoteEtag = written.etag;
       meta.lastSyncedAt = Date.now();
       meta.pendingLocal = false;
       await set(META_KEY, meta, store);
+      return {
+        kind: 'created',
+        message: '已创建云端同步数据',
+        hash: written.hash,
+        etag: written.etag,
+      };
+    }
+
+    const localContentHash = await hashContent(state);
+    const remoteContentHash = await hashContent(remote.envelope.state);
+    const mergedState = mergeStates(state, remote.envelope.state);
+    const mergedContentHash = await hashContent(mergedState);
+    const localChanged = mergedContentHash !== localContentHash;
+    const remoteChanged = mergedContentHash !== remoteContentHash;
+
+    if (!remoteChanged) {
+      meta.lastSyncedHash = remote.hash || remoteContentHash;
+      meta.lastRemoteEtag = remote.etag;
+      meta.lastSyncedAt = Date.now();
+      meta.pendingLocal = false;
+      await set(META_KEY, meta, store);
+      if (localChanged) {
+        return {
+          kind: 'merged',
+          message: '已合并云端与本地数据',
+          state: mergedState,
+          hash: mergedContentHash,
+          etag: remote.etag,
+        };
+      }
+      return {
+        kind: 'noop',
+        message: '已是最新（本地与云端一致）',
+        hash: mergedContentHash,
+        etag: remote.etag,
+      };
+    }
+
+    const envelope = buildEnvelope(
+      mergedState,
+      (remote.envelope.rev || 0) + 1,
+      meta.deviceId
+    );
+    try {
+      const written = await putRemote(cfg, envelope, { etag: remote.etag });
+      meta.lastSyncedHash = written.hash;
+      meta.lastRemoteEtag = written.etag;
+      meta.lastSyncedAt = Date.now();
+      meta.pendingLocal = false;
+      await set(META_KEY, meta, store);
+      if (localChanged) {
+        return {
+          kind: 'merged',
+          message: '已合并云端与本地数据',
+          state: mergedState,
+          hash: mergedContentHash,
+          etag: written.etag,
+        };
+      }
       return {
         kind: 'pushed',
         message: '已同步到云端',
@@ -497,48 +652,12 @@ export async function syncNow(
       };
     } catch (err) {
       if (err instanceof SyncError && err.code === 'precondition') {
-        // 其他设备刚好写入：重新读取后再按策略处理
-        const latest = await getRemote(cfg);
-        if (latest.exists && latest.envelope && latest.hash === localHash) {
-          meta.lastSyncedHash = latest.hash;
-          meta.lastRemoteEtag = latest.etag;
-          meta.lastSyncedAt = Date.now();
-          meta.pendingLocal = false;
-          await set(META_KEY, meta, store);
-          return { kind: 'noop', message: '已是最新（本地与云端一致）', hash: localHash, etag: latest.etag };
-        }
-        if (preferLocal && latest.exists && latest.envelope) {
-          const retryEnvelope = buildEnvelope(state, latest.envelope.rev + 1, meta.deviceId);
-          const written = await putRemote(cfg, retryEnvelope, {});
-          meta.lastSyncedHash = written.hash;
-          meta.lastRemoteEtag = written.etag;
-          meta.lastSyncedAt = Date.now();
-          meta.pendingLocal = false;
-          await set(META_KEY, meta, store);
-          return { kind: 'pushed', message: '已同步到云端', hash: written.hash, etag: written.etag };
-        }
-        if (latest.exists && latest.envelope) {
-          // 在线状态以云端为准，覆盖本地
-          if (localDirty) await saveLocalBackup('pull-overwrite-local', state);
-          const latestHash = latest.hash!;
-          meta.lastSyncedHash = latestHash;
-          meta.lastRemoteEtag = latest.etag;
-          meta.lastSyncedAt = Date.now();
-          meta.pendingLocal = false;
-          await set(META_KEY, meta, store);
-          return {
-            kind: 'pulled',
-            message: '云端已更新，已覆盖本地',
-            state: latest.envelope.state,
-            hash: latestHash,
-            etag: latest.etag,
-          };
-        }
+        // 其他设备刚好写入，重新读取后再次合并
+        continue;
       }
       throw err;
     }
   }
 
-  // 本地与云端都没有相对基线变化，却彼此不同（例如初次连接已有远端文件）→ 以云端为准
-  return pullRemote();
+  throw new SyncError('云端频繁被其他设备更新，请稍后重试', 'precondition');
 }

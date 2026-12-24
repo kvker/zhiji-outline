@@ -178,6 +178,7 @@ export interface AppState {
   activeDocId: string;
   sidebarFilter: SidebarFilter;
   allDocsLabel?: string;
+  deletedDocIds?: string[];
   viewMode: 'outline' | 'mindmap';
   sidebarOpen: boolean;
   display: DisplaySettings;

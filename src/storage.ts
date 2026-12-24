@@ -29,6 +29,7 @@ function mergeWithSeed(saved: AppState): AppState {
       theme: savedTheme === 'dark' ? 'dark' : 'system',
     },
     features: { ...seed.features, ...(saved.features || {}) },
+    deletedDocIds: Array.isArray(saved.deletedDocIds) ? saved.deletedDocIds : [],
   };
 }
 

@@ -185,9 +185,9 @@ export const App: React.FC = () => {
     syncBusyRef.current = true;
     try {
       const result = await syncNow(cfg, stateRef.current, 'both');
-      if (result.kind === 'pulled' && result.state) {
+      if ((result.kind === 'pulled' || result.kind === 'merged') && result.state) {
         applyRemoteState(result.state);
-        showToast('云端已更新，已同步到本地');
+        showToast(result.kind === 'merged' ? '已合并云端与本地数据' : '云端已更新，已同步到本地');
       } else if (result.kind === 'conflict') {
         if (Date.now() - lastConflictToastRef.current > 60000) {
           lastConflictToastRef.current = Date.now();
@@ -957,7 +957,7 @@ export const App: React.FC = () => {
         }}
         onTrashDoc={(docId) => {
           setState((s) => {
-            const nextDocs = s.docs.map((d) => (d.id === docId ? { ...d, trashed: true } : d));
+            const nextDocs = s.docs.map((d) => (d.id === docId ? { ...d, trashed: true, updatedAt: Date.now() } : d));
             const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
             return {
               ...s,
@@ -970,12 +970,16 @@ export const App: React.FC = () => {
         onRestoreDoc={(docId) => {
           setState((s) => ({
             ...s,
-            docs: s.docs.map((d) => (d.id === docId ? { ...d, trashed: false } : d)),
+            docs: s.docs.map((d) => (d.id === docId ? { ...d, trashed: false, updatedAt: Date.now() } : d)),
           }));
           showToast('已恢复文档');
         }}
         onPermanentDeleteDoc={(docId) => {
-          setState((s) => ({ ...s, docs: s.docs.filter((d) => d.id !== docId) }));
+          setState((s) => ({
+            ...s,
+            docs: s.docs.filter((d) => d.id !== docId),
+            deletedDocIds: Array.from(new Set([...(s.deletedDocIds || []), docId])),
+          }));
           showToast('已彻底删除');
         }}
         onOpenGlobalSearch={() => setModal('search')}
@@ -1034,7 +1038,7 @@ export const App: React.FC = () => {
           onOpenShortcuts={() => setModal((m) => (m === 'shortcuts' ? null : 'shortcuts'))}
           onTrashDoc={() => {
             setState((s) => {
-              const nextDocs = s.docs.map((d) => (d.id === activeDoc.id ? { ...d, trashed: true } : d));
+              const nextDocs = s.docs.map((d) => (d.id === activeDoc.id ? { ...d, trashed: true, updatedAt: Date.now() } : d));
               const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
               return { ...s, docs: nextDocs, activeDocId: fallback ? fallback.id : s.activeDocId };
             });
