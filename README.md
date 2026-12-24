@@ -45,7 +45,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开终端给出的本地地址。执行 `pnpm build` 完成类型检查与生产构建，用 `pnpm preview` 预览。
+打开终端给出的本地地址。执行 `pnpm test` 运行 Vitest 单测，执行 `pnpm build` 完成类型检查与生产构建，用 `pnpm preview` 预览。
 
 生产部署：在 WSL 本地执行 `~/apps/cailian-deploy.sh`（`pnpm build` 后 rsync 到上海服务器 `/srv/www/cailian`），由上海 Caddy 直接托管 `https://note.wubantu.cn/`；WSL 上的 dev 模式继续服务 `https://note.wubantu.cn:8443/`。
 
