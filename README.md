@@ -25,6 +25,10 @@ https://github.com/user-attachments/assets/92fd019a-1623-4661-b732-48c540432323
 
 [大纲](src/components/OutlineEditor.tsx)和[导图](src/components/MindmapView.tsx)都读写[同一棵节点树](src/types.ts)。改名时更新的是同一个节点。切换到导图时，采莲会测量文字、图片和表格占用的空间，再排布分支、绘制连线。
 
+## 云同步（WebDAV）
+
+本地数据仍保存在浏览器 IndexedDB；在「更多 → 云同步 (WebDAV)」里填 WebDAV 地址、用户名、应用密码和目录（默认 `cailian`），即可把整份笔记同步到 `<目录>/note-data.json`。支持「测试连接」「立即同步」和自动同步（启动/聚焦/每 30 秒拉取，本地编辑后 2.2 秒推送）；本地与云端都改过时会暂停并让你选择保留哪一边，覆盖前会自动把旧数据存一份在本地备份。浏览器直连需要 WebDAV 服务器允许跨域（CORS），暂不支持代理。
+
 ## 本地运行
 
 <details>
