@@ -198,3 +198,32 @@ export interface DragTarget {
   lineLeft: number;
   lineWidth: number;
 }
+
+
+export type MutateActiveDoc = (
+  updater: (doc: DocItem) => DocItem,
+  recordUndo?: boolean,
+  bumpEpoch?: boolean
+) => void;
+
+export type RequestFocus = (nodeId: string, field?: 'text' | 'note', offset?: number) => void;
+
+export interface FloatToolbarState {
+  nodeId: string;
+  top: number;
+  left: number;
+  formats: {
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    strike: boolean;
+    code: boolean;
+    cloze: boolean;
+    highlight: string | null;
+    color: string | null;
+    link: string | null;
+  };
+  heading: 0 | 1 | 2 | 3;
+  hasTodo: boolean;
+  hasTable: boolean;
+}

@@ -1,66 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
-import type {
-  AppState,
-  DisplaySettings,
-  DocAttachment,
-  DocItem,
-  FeatureSwitches,
-  FormatBrush,
-  MindmapConnection,
-  MindmapStructureConfig,
-  MindmapSummary,
-  MindmapThemeId,
-  OutlineImage,
-  OutlineNode,
-  TemplateItem,
-} from './types';
+import type { AppState, DocItem, FormatBrush, OutlineNode } from './types';
 import { createSeedState } from './data/seed';
-import {
-  DEFAULT_MINDMAP_STRUCTURE,
-  resolveMindmapStructure,
-  resolveMindmapTheme,
-  sameStructure,
-} from './data/mindmapPresets';
-import { loadAppState, saveAppState } from './storage';
-import {
-  appendChild,
-  appendChildren,
-  cloneSubtree,
-  cloneTree,
-  collectAllImages,
-  countSubtreeNodes,
-  createNode,
-  deleteOnlyCurrentNode,
-  expandAncestorsOf,
-  expandToLevel,
-  findNode,
-  findParentAndIndex,
-  flattenVisible,
-  getLastNodeInTree,
-  getNodePath,
-  indentNode,
-  insertFirstChild,
-  insertFirstChildren,
-  insertParentAbove,
-  insertSiblingAfter,
-  insertSiblingBefore,
-  insertSiblingsAfter,
-  insertSiblingsBefore,
-  moveNodeDown,
-  moveNodeToTarget,
-  moveNodeUp,
-  outdentNode,
-  removeNode,
-  replaceNodeWithNodes,
-  setAllCollapsed,
-  stripHtml,
-  toggleSiblingsCollapsed,
-  uid,
-  updateNode,
-} from './utils/tree';
-import { applyWholeNodeFormat } from './utils/richText';
-import { markdownToNodes, nodesToMarkdown, opmlToNodes, plainTextToNodes, triggerDownload } from './utils/exportImport';
+import { resolveMindmapStructure, resolveMindmapTheme } from './data/mindmapPresets';
+import { saveAppState } from './storage';
+import { collectAllImages, findNode, getNodePath, setAllCollapsed } from './utils/tree';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OutlineEditor } from './components/OutlineEditor';
@@ -78,11 +22,16 @@ import {
   ShortcutsDrawer,
   TutorialModal,
 } from './components/Modals';
-
-interface UndoEntry {
-  title: string;
-  nodes: OutlineNode[];
-}
+import { useAppHydration, useDebouncedSave } from './features/app/useAppHydration';
+import { useDisplaySettings } from './features/app/useDisplaySettings';
+import { useGlobalShortcuts } from './features/app/useGlobalShortcuts';
+import { useUndoHistory } from './features/app/useUndoHistory';
+import type { ModalKind } from './features/app/modalKind';
+import { useDocActions } from './features/docs/useDocActions';
+import { useAttachmentActions } from './features/docs/useAttachmentActions';
+import { useInDocFind } from './features/outline/useInDocFind';
+import { useOutlineActions } from './features/outline/useOutlineActions';
+import { useMindmapActions } from './features/mindmap/useMindmapActions';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => createSeedState());
@@ -93,11 +42,6 @@ export const App: React.FC = () => {
   const [activeAttachmentId, setActiveAttachmentId] = useState<string | null>(null);
   const [previewWidthPct, setPreviewWidthPct] = useState<number>(46);
   const [resizingSplit, setResizingSplit] = useState(false);
-
-  // Find bar
-  const [findOpen, setFindOpen] = useState(false);
-  const [findQuery, setFindQuery] = useState('');
-  const [findHitIdx, setFindHitIdx] = useState(0);
 
   // Focus & force-sync epoch (increments on undo/redo/split/format)
   const [renderEpoch, setRenderEpoch] = useState(0);
@@ -114,27 +58,14 @@ export const App: React.FC = () => {
 
   // Modals / Drawers / Lightbox / Toast
   const [lightboxImageId, setLightboxImageId] = useState<string | null>(null);
-  const [modal, setModal] = useState<'tutorial' | 'shortcuts' | 'export' | 'search' | 'present' | 'templates' | 'webdav' | null>(null);
+  const [modal, setModal] = useState<ModalKind | null>(null);
   const [templateTargetFolderId, setTemplateTargetFolderId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-
-  // Undo / Redo stacks keyed by docId
-  const undoMapRef = useRef<Map<string, UndoEntry[]>>(new Map());
-  const redoMapRef = useRef<Map<string, UndoEntry[]>>(new Map());
-  const [, setHistoryVersion] = useState(0);
-
-  // File inputs
-  const mdUploadInputRef = useRef<HTMLInputElement>(null);
-  const imgUploadInputRef = useRef<HTMLInputElement>(null);
-  const importDocInputRef = useRef<HTMLInputElement>(null);
-  const importConfigRef = useRef<{ format: 'md' | 'opml' | 'txt'; folderId: string | null }>({ format: 'md', folderId: null });
-  const imgTargetNodeRef = useRef<string | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const tocScrollLockUntil = useRef<number>(0);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -143,91 +74,10 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
   }, []);
 
-  const applyStateFromSync = useCallback((remote: AppState) => {
+  const resetDocView = useCallback(() => {
     setDrilledId(null);
     setActiveAttachmentId(null);
-    setState(remote);
-    // 云端数据到达后立刻写入 IndexedDB（离线时也能马上读到最新内容）
-    void saveAppState(remote);
-    setRenderEpoch((e) => e + 1);
   }, []);
-
-  const {
-    setSyncConfig,
-    applyRemoteState,
-  } = useWebDAVSync({
-    hydrated,
-    state,
-    onToast: showToast,
-    applyState: applyStateFromSync,
-  });
-
-  // Load persisted state from IndexedDB on mount
-  useEffect(() => {
-    let alive = true;
-    loadAppState().then((loaded) => {
-      if (!alive) return;
-      // Check URL hash deep-link (#doc=...&node=...)
-      const hash = window.location.hash.replace(/^#/, '');
-      const params = new URLSearchParams(hash);
-      const hashDocId = params.get('doc');
-      const hashNodeId = params.get('node');
-      if (hashDocId && loaded.docs.some((d) => d.id === hashDocId && !d.trashed)) {
-        loaded.activeDocId = hashDocId;
-      }
-      setState(loaded);
-      setHydrated(true);
-      setRenderEpoch((e) => e + 1);
-      if (hashNodeId) {
-        setTimeout(() => setDrilledId(hashNodeId), 80);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // Save state to IndexedDB debounced
-  useEffect(() => {
-    if (!hydrated) return;
-    const t = window.setTimeout(() => {
-      saveAppState(state);
-    }, 220);
-    return () => window.clearTimeout(t);
-  }, [state, hydrated]);
-
-  const [systemDark, setSystemDark] = useState<boolean>(() =>
-    typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false
-  );
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    setSystemDark(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
-  // Apply Display Settings (Theme, Font Family, Font Size, Relaxed Spacing) to DOM
-  useEffect(() => {
-    const { theme, fontFamily, fontSize, relaxedSpacing } = state.display;
-    const effectiveTheme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
-    document.body.classList.toggle('dark-theme', effectiveTheme === 'dark');
-
-    const root = document.documentElement;
-    const fontMap = {
-      system: 'var(--font-system)',
-      serif: 'var(--font-serif)',
-      mono: 'var(--font-mono)',
-    };
-    const sizeMap = { sm: '14.5px', md: '16px', lg: '17.5px', xl: '19.5px' };
-    root.style.setProperty('--app-font', fontMap[fontFamily]);
-    root.style.setProperty('--doc-font-size', sizeMap[fontSize]);
-    root.style.setProperty('--doc-line-height', relaxedSpacing ? '1.9' : '1.65');
-    root.style.setProperty('--node-gap', relaxedSpacing ? '6px' : '3px');
-  }, [state.display, systemDark]);
 
   const activeDoc = useMemo(() => {
     return (
@@ -237,9 +87,25 @@ export const App: React.FC = () => {
     );
   }, [state.docs, state.activeDocId]);
 
+  const onHydratedState = useCallback((loaded: AppState, hashNodeId: string | null) => {
+    setState(loaded);
+    setRenderEpoch((e) => e + 1);
+    if (hashNodeId) {
+      setTimeout(() => setDrilledId(hashNodeId), 80);
+    }
+  }, []);
+  const hydratedFromDb = useAppHydration(onHydratedState);
+  useEffect(() => {
+    if (hydratedFromDb) setHydrated(true);
+  }, [hydratedFromDb]);
+  useDebouncedSave(state, hydrated);
+
+  useDisplaySettings(state.display);
+
   useEffect(() => {
     document.title = '采荷笔记 · 大纲即脑图（思维导图）';
     setActiveTocNodeId(activeDoc?.nodes[0]?.id || null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDoc?.id]);
 
   // Close attachment preview if active doc doesn't have that attachment
@@ -259,15 +125,7 @@ export const App: React.FC = () => {
     ? allDocImages.findIndex((it) => it.image.id === lightboxImageId)
     : -1;
 
-  // Helpers to record undo & mutate active document
-  const pushUndoSnapshot = useCallback((doc: DocItem) => {
-    const stack = undoMapRef.current.get(doc.id) || [];
-    stack.push({ title: doc.title, nodes: cloneTree(doc.nodes) });
-    if (stack.length > 80) stack.shift();
-    undoMapRef.current.set(doc.id, stack);
-    redoMapRef.current.set(doc.id, []);
-    setHistoryVersion((v) => v + 1);
-  }, []);
+  const { pushUndoSnapshot, takeUndo, takeRedo, canUndo, canRedo } = useUndoHistory(activeDoc);
 
   const mutateActiveDoc = useCallback(
     (updater: (doc: DocItem) => DocItem, recordUndo = false, bumpEpoch = false) => {
@@ -287,115 +145,62 @@ export const App: React.FC = () => {
     [pushUndoSnapshot]
   );
 
+  const handleUndo = useCallback(() => {
+    const prev = takeUndo();
+    if (!prev) return;
+    mutateActiveDoc((d) => ({ ...d, title: prev.title, nodes: prev.nodes }), false, true);
+    showToast('已撤销');
+  }, [mutateActiveDoc, showToast, takeUndo]);
+
+  const handleRedo = useCallback(() => {
+    const next = takeRedo();
+    if (!next) return;
+    mutateActiveDoc((d) => ({ ...d, title: next.title, nodes: next.nodes }), false, true);
+    showToast('已重做');
+  }, [mutateActiveDoc, showToast, takeRedo]);
+
   const requestFocus = useCallback((nodeId: string, field: 'text' | 'note' = 'text', offset?: number) => {
     setFocusRequest({ nodeId, field, offset, seq: Date.now() + Math.random() });
   }, []);
 
-  const handleUndo = useCallback(() => {
-    const stack = undoMapRef.current.get(activeDoc.id);
-    if (!stack || stack.length === 0) return;
-    const prevEntry = stack.pop()!;
-    const redoStack = redoMapRef.current.get(activeDoc.id) || [];
-    redoStack.push({ title: activeDoc.title, nodes: cloneTree(activeDoc.nodes) });
-    redoMapRef.current.set(activeDoc.id, redoStack);
-    setHistoryVersion((v) => v + 1);
-    mutateActiveDoc((d) => ({ ...d, title: prevEntry.title, nodes: prevEntry.nodes }), false, true);
-    showToast('已撤销');
-  }, [activeDoc, mutateActiveDoc, showToast]);
+  const applyStateFromSync = useCallback((remote: AppState) => {
+    setDrilledId(null);
+    setActiveAttachmentId(null);
+    setState(remote);
+    void saveAppState(remote);
+    setRenderEpoch((e) => e + 1);
+  }, []);
 
-  const handleRedo = useCallback(() => {
-    const redoStack = redoMapRef.current.get(activeDoc.id);
-    if (!redoStack || redoStack.length === 0) return;
-    const nextEntry = redoStack.pop()!;
-    const undoStack = undoMapRef.current.get(activeDoc.id) || [];
-    undoStack.push({ title: activeDoc.title, nodes: cloneTree(activeDoc.nodes) });
-    undoMapRef.current.set(activeDoc.id, undoStack);
-    setHistoryVersion((v) => v + 1);
-    mutateActiveDoc((d) => ({ ...d, title: nextEntry.title, nodes: nextEntry.nodes }), false, true);
-    showToast('已重做');
-  }, [activeDoc, mutateActiveDoc, showToast]);
+  const { setSyncConfig, applyRemoteState } = useWebDAVSync({
+    hydrated,
+    state,
+    onToast: showToast,
+    applyState: applyStateFromSync,
+  });
 
-  // Global keyboard shortcuts
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-        e.preventDefault();
-        handleUndo();
-        return;
-      }
-      if ((mod && e.shiftKey && e.key.toLowerCase() === 'z') || (mod && e.key.toLowerCase() === 'y')) {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-        e.preventDefault();
-        handleRedo();
-        return;
-      }
-      if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setModal('search');
-        return;
-      }
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'k') {
-        const sel = window.getSelection();
-        if (!sel || sel.isCollapsed) {
-          e.preventDefault();
-          setModal('search');
-        }
-        return;
-      }
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setFindOpen(true);
-        return;
-      }
-      if (mod && e.key === '/') {
-        e.preventDefault();
-        setModal((m) => (m === 'shortcuts' ? null : 'shortcuts'));
-        return;
-      }
-      if (mod && e.altKey && e.shiftKey && e.key.toLowerCase() === 'm') {
-        e.preventDefault();
-        setState((s) => ({ ...s, viewMode: s.viewMode === 'outline' ? 'mindmap' : 'outline' }));
-        return;
-      }
-      if (mod && e.altKey && e.shiftKey && e.key.toLowerCase() === 'p') {
-        e.preventDefault();
-        setModal('present');
-        return;
-      }
-      // Global expand to level 1/2/3 (⌘+⌥+1/2/3)
-      if (mod && e.altKey && !e.shiftKey && ['1', '2', '3'].includes(e.key)) {
-        e.preventDefault();
-        const lvl = Number(e.key) as 1 | 2 | 3;
-        mutateActiveDoc((d) => ({ ...d, nodes: expandToLevel(d.nodes, lvl) }));
-        showToast(`已展开至第 ${lvl} 级`);
-        return;
-      }
-      // Outliner Zoom: ⌘+ / ⌘- / ⌘0 (MindmapView handles its own zoom)
-      if (state.viewMode === 'outline' && mod && !e.altKey && !e.shiftKey) {
-        if (e.key === '=' || e.key === '+') {
-          e.preventDefault();
-          setOutlinerZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)));
-          return;
-        }
-        if (e.key === '-') {
-          e.preventDefault();
-          setOutlinerZoom((z) => Math.max(0.7, +(z - 0.1).toFixed(2)));
-          return;
-        }
-        if (e.key === '0') {
-          e.preventDefault();
-          setOutlinerZoom(1);
-          return;
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRedo, handleUndo, mutateActiveDoc, showToast, state.viewMode]);
+  const {
+    findOpen,
+    setFindOpen,
+    findQuery,
+    setFindQuery,
+    findHitIdx,
+    setFindHitIdx,
+    findMatches,
+    jumpToNode,
+    tocScrollLockUntil,
+  } = useInDocFind({ activeDoc, mutateActiveDoc, scrollContainerRef, setActiveTocNodeId });
+
+  useGlobalShortcuts({
+    viewMode: state.viewMode,
+    handleUndo,
+    handleRedo,
+    mutateActiveDoc,
+    showToast,
+    setModal,
+    setFindOpen,
+    setViewMode: setState,
+    setOutlinerZoom,
+  });
 
   // Split divider drag resizing
   useEffect(() => {
@@ -416,287 +221,44 @@ export const App: React.FC = () => {
     };
   }, [resizingSplit]);
 
-  // Document-level In-Doc Find Matches
-  const findMatches = useMemo(() => {
-    const q = findQuery.trim().toLowerCase();
-    if (!q) return [];
-    const hits: string[] = [];
-    const walk = (list: OutlineNode[]) => {
-      for (const n of list) {
-        if (stripHtml(n.html).toLowerCase().includes(q) || (n.note || '').toLowerCase().includes(q)) {
-          hits.push(n.id);
-        }
-        if (n.children.length) walk(n.children);
-      }
-    };
-    walk(activeDoc.nodes);
-    return hits;
-  }, [activeDoc.nodes, findQuery]);
+  const outlineActions = useOutlineActions({
+    activeDoc,
+    drilledId,
+    mutateActiveDoc,
+    requestFocus,
+    showToast,
+  });
 
-  const jumpToNode = useCallback(
-    (nodeId: string) => {
-      tocScrollLockUntil.current = Date.now() + 700;
-      setActiveTocNodeId(nodeId);
-      // Auto-expand collapsed ancestors so target row is visible
-      mutateActiveDoc((d) => ({ ...d, nodes: expandAncestorsOf(d.nodes, nodeId) }), false, false);
-      requestAnimationFrame(() => {
-        const el = scrollContainerRef.current?.querySelector(`[data-row-id="${CSS.escape(nodeId)}"]`);
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      });
-    },
-    [mutateActiveDoc]
-  );
+  const mindmapActions = useMindmapActions({
+    activeDoc,
+    state,
+    mutateActiveDoc,
+    setState,
+    showToast,
+  });
 
-  // Jump to first match when findQuery changes
-  useEffect(() => {
-    if (findMatches.length > 0) {
-      setFindHitIdx(0);
-      jumpToNode(findMatches[0]);
-    }
-  }, [findMatches, jumpToNode]);
+  const docActions = useDocActions({
+    state,
+    setState,
+    activeDoc,
+    resetDocView,
+    setRenderEpoch,
+    requestFocus,
+    showToast,
+    templateTargetFolderId,
+    setTemplateTargetFolderId,
+    setModal,
+  });
 
-  // Strictly handle Markdown file uploads (.md / .markdown) and open in right split preview!
-  const handleMdFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const validFiles: File[] = [];
-    const rejected: string[] = [];
-    for (const f of Array.from(files)) {
-      if (/\.(md|markdown)$/i.test(f.name)) validFiles.push(f);
-      else rejected.push(f.name);
-    }
-
-    if (rejected.length > 0) {
-      showToast(`仅支持上传 .md / .markdown 文件在右侧预览（已忽略：${rejected.join('、')}）`);
-    }
-    if (validFiles.length === 0) return;
-
-    const created: DocAttachment[] = [];
-    for (const f of validFiles) {
-      const content = await f.text();
-      created.push({
-        id: uid('att'),
-        name: f.name,
-        content,
-        size: f.size,
-        updatedAt: Date.now(),
-        mimeType: 'text/markdown',
-      });
-    }
-
-    mutateActiveDoc((d) => ({
-      ...d,
-      attachments: [...d.attachments, ...created],
-    }));
-
-    // Automatically switch to outline view & open the newly uploaded MD file on the right!
-    setState((s) => ({ ...s, viewMode: 'outline' }));
-    setActiveAttachmentId(created[created.length - 1].id);
-    showToast(`已上传并打开 ${created[created.length - 1].name}`);
-  };
-
-  // Topic image files handler
-  const handleAddImagesToNode = useCallback(
-    async (nodeId: string, files: File[]) => {
-      const images: OutlineImage[] = [];
-      for (const f of files) {
-        if (!f.type.startsWith('image/')) continue;
-        const dataUrl = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.readAsDataURL(f);
-        });
-        const dims = await new Promise<{ w: number; h: number }>((resolve) => {
-          const im = new Image();
-          im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight });
-          im.onerror = () => resolve({ w: 0, h: 0 });
-          im.src = dataUrl;
-        });
-        images.push({
-          id: uid('img'),
-          src: dataUrl,
-          name: f.name || `图片_${new Date().toLocaleTimeString()}.png`,
-          width: Math.min(320, Math.max(200, dims.w || 280)),
-          naturalWidth: dims.w,
-          naturalHeight: dims.h,
-        });
-      }
-      if (images.length === 0) return;
-      mutateActiveDoc(
-        (d) => ({
-          ...d,
-          nodes: updateNode(d.nodes, nodeId, (n) => ({
-            ...n,
-            images: [...(n.images || []), ...images],
-            updatedAt: Date.now(),
-          })),
-        }),
-        true
-      );
-      showToast(`已添加 ${images.length} 张图片`);
-    },
-    [mutateActiveDoc, showToast]
-  );
-
-  // Outliner editing operations
-  const handleEnterSplit = useCallback(
-    (nodeId: string, beforeHtml: string, afterHtml: string, atStart: boolean) => {
-      const loc = findParentAndIndex(activeDoc.nodes, nodeId);
-      if (!loc) return;
-      const node = loc.list[loc.index];
-
-      // Empty indented node -> outdent on Enter (natural Mubu behavior)
-      if (!stripHtml(beforeHtml) && !stripHtml(afterHtml) && loc.parent && node.children.length === 0) {
-        mutateActiveDoc((d) => ({ ...d, nodes: outdentNode(d.nodes, nodeId) }), true, true);
-        requestFocus(nodeId, 'text', 0);
-        return;
-      }
-
-      const fresh = createNode({ html: atStart ? '' : afterHtml });
-      mutateActiveDoc(
-        (d) => {
-          if (atStart) {
-            return { ...d, nodes: insertSiblingBefore(d.nodes, nodeId, fresh) };
-          }
-          let next = updateNode(d.nodes, nodeId, (n) => ({ ...n, html: beforeHtml, updatedAt: Date.now() }));
-          // If node has expanded children and caret is at end, create first child (classic Mubu!)
-          if (!node.collapsed && node.children.length > 0 && !stripHtml(afterHtml)) {
-            next = insertFirstChild(next, nodeId, fresh);
-          } else {
-            next = insertSiblingAfter(next, nodeId, fresh);
-          }
-          return { ...d, nodes: next };
-        },
-        true,
-        true
-      );
-      requestFocus(fresh.id, 'text', 0);
-    },
-    [activeDoc.nodes, mutateActiveDoc, requestFocus]
-  );
-
-  const handlePasteNodes = useCallback(
-    (
-      nodeId: string,
-      pastedNodes: OutlineNode[],
-      ctx: { replaceCurrent: boolean; beforeHtml: string; afterHtml: string; atStart: boolean }
-    ) => {
-      if (pastedNodes.length === 0) return;
-      const loc = findParentAndIndex(activeDoc.nodes, nodeId);
-      if (!loc) return;
-      const current = loc.list[loc.index];
-      const cloned = pastedNodes.map((n) => cloneSubtree(n, true));
-      const totalCount = cloned.reduce((acc, n) => acc + countSubtreeNodes(n), 0);
-
-      let focusTargetId = getLastNodeInTree(cloned)?.id || cloned[cloned.length - 1].id;
-      let focusOffset: number | undefined = undefined;
-
-      mutateActiveDoc(
-        (d) => {
-          if (ctx.replaceCurrent) {
-            return { ...d, nodes: replaceNodeWithNodes(d.nodes, nodeId, cloned) };
-          }
-
-          const beforeText = stripHtml(ctx.beforeHtml).trim();
-          const afterText = stripHtml(ctx.afterHtml).trim();
-          if (!beforeText && !afterText && current.children.length > 0) {
-            const [first, ...rest] = cloned;
-            let next = updateNode(d.nodes, nodeId, (n) => ({
-              ...n,
-              html: first.html,
-              note: first.note || n.note,
-              heading: first.heading || n.heading,
-              checked: first.checked !== undefined && first.checked !== null ? first.checked : n.checked,
-              icon: first.icon || n.icon,
-              images: [...(n.images || []), ...(first.images || [])],
-              collapsed: false,
-              children: [...first.children, ...n.children],
-              updatedAt: Date.now(),
-            }));
-            if (rest.length > 0) {
-              next = insertSiblingsAfter(next, nodeId, rest);
-              focusTargetId = getLastNodeInTree(rest)?.id || rest[rest.length - 1].id;
-            } else {
-              focusTargetId =
-                first.children.length > 0 ? getLastNodeInTree(first.children)?.id || nodeId : nodeId;
-            }
-            return { ...d, nodes: next };
-          }
-
-          if (ctx.atStart) {
-            return { ...d, nodes: insertSiblingsBefore(d.nodes, nodeId, cloned) };
-          }
-
-          let next = updateNode(d.nodes, nodeId, (n) => ({
-            ...n,
-            html: ctx.beforeHtml,
-            updatedAt: Date.now(),
-          }));
-
-          const tailNodes = afterText ? [...cloned, createNode({ html: ctx.afterHtml })] : cloned;
-          if (afterText) {
-            focusTargetId = tailNodes[tailNodes.length - 1].id;
-            focusOffset = 0;
-          }
-
-          if (!current.collapsed && current.children.length > 0 && !afterText) {
-            next = insertFirstChildren(next, nodeId, tailNodes);
-          } else {
-            next = insertSiblingsAfter(next, nodeId, tailNodes);
-          }
-          return { ...d, nodes: next };
-        },
-        true,
-        true
-      );
-
-      requestFocus(focusTargetId, 'text', focusOffset);
-      showToast(`已粘贴 ${totalCount} 条主题（保留层级与格式）`);
-    },
-    [activeDoc.nodes, mutateActiveDoc, requestFocus, showToast]
-  );
-
-  const handleBackspaceAtStart = useCallback(
-    (nodeId: string) => {
-      const flat = flattenVisible(activeDoc.nodes, drilledId);
-      const idx = flat.findIndex((f) => f.node.id === nodeId);
-      const curr = flat[idx]?.node;
-      if (!curr) return;
-
-      // If node has a checkbox and is empty, first remove checkbox
-      if (curr.checked !== null && curr.checked !== undefined && !stripHtml(curr.html)) {
-        mutateActiveDoc((d) => ({ ...d, nodes: updateNode(d.nodes, nodeId, (n) => ({ ...n, checked: null })) }), true);
-        return;
-      }
-
-      // If node has heading and is empty, reset to body
-      if (curr.heading && !stripHtml(curr.html)) {
-        mutateActiveDoc((d) => ({ ...d, nodes: updateNode(d.nodes, nodeId, (n) => ({ ...n, heading: 0 })) }), true);
-        return;
-      }
-
-      if (idx <= 0) return;
-      const prev = flat[idx - 1].node;
-      if (curr.children.length > 0) return; // Don't destroy children accidentally
-
-      const prevLen = stripHtml(prev.html).length;
-      mutateActiveDoc(
-        (d) => {
-          const mergedHtml = prev.html + curr.html;
-          const { nodes: without } = removeNode(d.nodes, nodeId);
-          return {
-            ...d,
-            nodes: updateNode(without, prev.id, (n) => ({ ...n, html: mergedHtml, updatedAt: Date.now() })),
-          };
-        },
-        true,
-        true
-      );
-      requestFocus(prev.id, 'text', prevLen);
-    },
-    [activeDoc.nodes, drilledId, mutateActiveDoc, requestFocus]
-  );
+  const attachmentActions = useAttachmentActions({
+    activeDoc,
+    mutateActiveDoc,
+    setState,
+    setActiveAttachmentId,
+    resetDocView,
+    setRenderEpoch,
+    showToast,
+  });
 
   const allCollapsed = useMemo(() => {
     const parents: OutlineNode[] = [];
@@ -712,8 +274,6 @@ export const App: React.FC = () => {
     return parents.length > 0 && parents.every((n) => n.collapsed);
   }, [activeDoc.nodes]);
 
-  const canUndo = (undoMapRef.current.get(activeDoc.id)?.length || 0) > 0;
-  const canRedo = (redoMapRef.current.get(activeDoc.id)?.length || 0) > 0;
   const isPreviewOpen = state.viewMode === 'outline' && Boolean(activeAttachmentId);
 
   return (
@@ -727,163 +287,24 @@ export const App: React.FC = () => {
         filter={state.sidebarFilter}
         allDocsLabel={state.allDocsLabel || '全部文档'}
         theme={state.display.theme}
-        onSelectFilter={(f) => setState((s) => ({ ...s, sidebarFilter: f }))}
-        onSelectDoc={(id) => {
-          setDrilledId(null);
-          setActiveAttachmentId(null);
-          setState((s) => ({ ...s, activeDocId: id }));
-          setRenderEpoch((e) => e + 1);
-        }}
-        onNewDoc={(folderId = null) => {
-          const fresh: DocItem = {
-            id: uid('doc'),
-            title: '无标题文档',
-            folderId,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            nodes: [createNode({ html: '' })],
-            attachments: [],
-            snapshots: [],
-            mindmapStructure: state.defaultMindmapStructure || DEFAULT_MINDMAP_STRUCTURE,
-            mindmapTheme: state.defaultMindmapTheme || 'mogao',
-            connections: [],
-            summaries: [],
-          };
-          setDrilledId(null);
-          setActiveAttachmentId(null);
-          setState((s) => ({
-            ...s,
-            docs: [fresh, ...s.docs],
-            folders: folderId
-              ? s.folders.map((f) => (f.id === folderId ? { ...f, collapsed: false } : f))
-              : s.folders,
-            activeDocId: fresh.id,
-            sidebarFilter: 'all',
-            viewMode: 'outline',
-          }));
-          setRenderEpoch((e) => e + 1);
-          requestFocus(fresh.nodes[0].id, 'text', 0);
-          showToast('已新建文档');
-        }}
-        onCreateFolder={(parentId = null) => {
-          const id = uid('folder');
-          setState((s) => ({
-            ...s,
-            sidebarFilter: 'all',
-            folders: [
-              ...s.folders.map((f) => (f.id === parentId ? { ...f, collapsed: false } : f)),
-              { id, name: '未命名文件夹', parentId, collapsed: false },
-            ],
-          }));
-          showToast('已创建文件夹，可直接输入名称');
-          return id;
-        }}
-        onRenameFolder={(folderId, name) => {
-          setState((s) => ({
-            ...s,
-            folders: s.folders.map((f) => (f.id === folderId ? { ...f, name } : f)),
-          }));
-        }}
-        onRenameAllDocs={(name) =>
-          setState((s) => ({ ...s, allDocsLabel: name.trim() || '全部文档' }))
-        }
-        onDeleteFolder={(folderId) => {
-          setState((s) => {
-            const target = s.folders.find((f) => f.id === folderId);
-            const fallbackParent = target?.parentId || null;
-            return {
-              ...s,
-              folders: s.folders
-                .filter((f) => f.id !== folderId)
-                .map((f) => (f.parentId === folderId ? { ...f, parentId: fallbackParent } : f)),
-              docs: s.docs.map((d) => (d.folderId === folderId ? { ...d, folderId: fallbackParent } : d)),
-            };
-          });
-          showToast('已删除文件夹（内含文档已保留至上级目录）');
-        }}
-        onToggleFolder={(fid) =>
-          setState((s) => ({
-            ...s,
-            folders: s.folders.map((f) => (f.id === fid ? { ...f, collapsed: !f.collapsed } : f)),
-          }))
-        }
-        onMoveDocToFolder={(docId, folderId) => {
-          setState((s) => ({
-            ...s,
-            docs: s.docs.map((d) => (d.id === docId ? { ...d, folderId, updatedAt: Date.now() } : d)),
-            folders: folderId
-              ? s.folders.map((f) => (f.id === folderId ? { ...f, collapsed: false } : f))
-              : s.folders,
-          }));
-          const targetName = folderId ? state.folders.find((f) => f.id === folderId)?.name || '文件夹' : '根目录';
-          showToast(`已移动到「${targetName}」`);
-        }}
-        onOpenImportFile={(format, folderId) => {
-          importConfigRef.current = { format, folderId };
-          if (importDocInputRef.current) {
-            importDocInputRef.current.accept =
-              format === 'md' ? '.md,.markdown' : format === 'opml' ? '.opml,.xml' : '.txt';
-            importDocInputRef.current.click();
-          }
-        }}
-        onOpenTemplateGallery={(folderId) => {
-          setTemplateTargetFolderId(folderId);
-          setModal('templates');
-        }}
-        onRenameDoc={(docId, newTitle) =>
-          setState((s) => ({
-            ...s,
-            docs: s.docs.map((d) => (d.id === docId ? { ...d, title: newTitle, updatedAt: Date.now() } : d)),
-          }))
-        }
-        onDuplicateDoc={(docId) => {
-          const src = state.docs.find((d) => d.id === docId);
-          if (!src) return;
-          const copy: DocItem = {
-            ...src,
-            id: uid('doc'),
-            title: `${src.title} 副本`,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            nodes: src.nodes.map((n) => cloneSubtree(n, true)),
-            attachments: src.attachments.map((a) => ({ ...a, id: uid('att') })),
-            snapshots: [],
-          };
-          setState((s) => ({ ...s, docs: [copy, ...s.docs], activeDocId: copy.id }));
-          setRenderEpoch((e) => e + 1);
-          showToast('已创建文档副本');
-        }}
-        onTrashDoc={(docId) => {
-          setState((s) => {
-            const nextDocs = s.docs.map((d) => (d.id === docId ? { ...d, trashed: true, updatedAt: Date.now() } : d));
-            const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
-            return {
-              ...s,
-              docs: nextDocs,
-              activeDocId: s.activeDocId === docId && fallback ? fallback.id : s.activeDocId,
-            };
-          });
-          showToast('文档已移入回收站');
-        }}
-        onRestoreDoc={(docId) => {
-          setState((s) => ({
-            ...s,
-            docs: s.docs.map((d) => (d.id === docId ? { ...d, trashed: false, updatedAt: Date.now() } : d)),
-          }));
-          showToast('已恢复文档');
-        }}
-        onPermanentDeleteDoc={(docId) => {
-          setState((s) => ({
-            ...s,
-            docs: s.docs.filter((d) => d.id !== docId),
-            deletedDocIds: Array.from(new Set([...(s.deletedDocIds || []), docId])),
-          }));
-          showToast('已彻底删除');
-        }}
+        onSelectFilter={docActions.onSelectFilter}
+        onSelectDoc={docActions.onSelectDoc}
+        onNewDoc={docActions.onNewDoc}
+        onCreateFolder={docActions.onCreateFolder}
+        onRenameFolder={docActions.onRenameFolder}
+        onRenameAllDocs={docActions.onRenameAllDocs}
+        onDeleteFolder={docActions.onDeleteFolder}
+        onToggleFolder={docActions.onToggleFolder}
+        onMoveDocToFolder={docActions.onMoveDocToFolder}
+        onRenameDoc={docActions.onRenameDoc}
+        onDuplicateDoc={docActions.onDuplicateDoc}
+        onTrashDoc={docActions.onTrashDoc}
+        onRestoreDoc={docActions.onRestoreDoc}
+        onPermanentDeleteDoc={docActions.onPermanentDeleteDoc}
+        onOpenImportFile={attachmentActions.openImportFile}
+        onOpenTemplateGallery={docActions.onOpenTemplateGallery}
         onOpenGlobalSearch={() => setModal('search')}
-        onSetTheme={(theme) =>
-          setState((s) => ({ ...s, display: { ...s.display, theme } }))
-        }
+        onSetTheme={docActions.onSetTheme}
       />
 
       <main className="main-column" onContextMenu={(e) => e.preventDefault()}>
@@ -900,48 +321,24 @@ export const App: React.FC = () => {
           features={state.features}
           onOpenSidebar={() => setState((s) => ({ ...s, sidebarOpen: true }))}
           onSelectDrill={(id) => setDrilledId(id)}
-          onToggleViewMode={() =>
-            setState((s) => ({ ...s, viewMode: s.viewMode === 'outline' ? 'mindmap' : 'outline' }))
-          }
+          onToggleViewMode={docActions.onToggleViewMode}
           onToggleCollapseAll={() =>
             mutateActiveDoc((d) => ({ ...d, nodes: setAllCollapsed(d.nodes, !allCollapsed) }))
           }
           onToggleFind={() => setFindOpen((v) => !v)}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          onUpdateDisplay={(patch: Partial<DisplaySettings>) =>
-            setState((s) => ({ ...s, display: { ...s.display, ...patch } }))
-          }
-          onUpdateFeatures={(patch: Partial<FeatureSwitches>) =>
-            setState((s) => ({ ...s, features: { ...s.features, ...patch } }))
-          }
-          onSaveAsTemplate={() => {
-            const tpl: TemplateItem = {
-              id: uid('tpl'),
-              title: activeDoc.title || '自定义模板',
-              categories: ['推荐模板'],
-              isCustom: true,
-              createdAt: Date.now(),
-              nodes: activeDoc.nodes.map((n) => cloneSubtree(n, true)),
-            };
-            setState((s) => ({ ...s, customTemplates: [tpl, ...s.customTemplates] }));
-            showToast(`已将「${tpl.title}」保存到我的模板`);
-          }}
-          onTriggerUploadMd={() => mdUploadInputRef.current?.click()}
+          onUpdateDisplay={docActions.onUpdateDisplay}
+          onUpdateFeatures={docActions.onUpdateFeatures}
+          onSaveAsTemplate={docActions.onSaveCurrentAsTemplate}
+          onTriggerUploadMd={attachmentActions.triggerUploadMd}
           onOpenExport={() => setModal('export')}
           onOpenSync={() => setModal('webdav')}
           onPrint={() => window.print()}
           onOpenPresent={() => setModal('present')}
           onOpenTutorial={() => setModal('tutorial')}
           onOpenShortcuts={() => setModal((m) => (m === 'shortcuts' ? null : 'shortcuts'))}
-          onTrashDoc={() => {
-            setState((s) => {
-              const nextDocs = s.docs.map((d) => (d.id === activeDoc.id ? { ...d, trashed: true, updatedAt: Date.now() } : d));
-              const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
-              return { ...s, docs: nextDocs, activeDocId: fallback ? fallback.id : s.activeDocId };
-            });
-            showToast('文档已移入回收站');
-          }}
+          onTrashDoc={docActions.onTrashActiveDoc}
         />
 
         <div
@@ -1028,130 +425,32 @@ export const App: React.FC = () => {
                   onActiveTocChange={setActiveTocNodeId}
                   onSetFormatBrush={setFormatBrush}
                   onChangeOutlinerZoom={setOutlinerZoom}
-                  onUpdateTitle={(title) => mutateActiveDoc((d) => ({ ...d, title }))}
+                  onUpdateTitle={outlineActions.onUpdateTitle}
                   onSelectDrill={(id) => setDrilledId(id)}
                   onOpenAttachment={(attId) =>
                     setActiveAttachmentId((curr) => (curr === attId ? null : attId))
                   }
-                  onTriggerUploadMd={() => mdUploadInputRef.current?.click()}
-                  onUpdateNodeHtml={(nodeId, html, recordUndo = false) =>
-                    mutateActiveDoc(
-                      (d) => ({
-                        ...d,
-                        nodes: updateNode(d.nodes, nodeId, (n) => ({ ...n, html, updatedAt: Date.now() })),
-                      }),
-                      recordUndo,
-                      recordUndo
-                    )
-                  }
-                  onPatchNode={(nodeId, patch, recordUndo = false) =>
-                    mutateActiveDoc(
-                      (d) => ({
-                        ...d,
-                        nodes: updateNode(d.nodes, nodeId, (n) => ({ ...n, ...patch, updatedAt: Date.now() })),
-                      }),
-                      recordUndo,
-                      Boolean(patch.html !== undefined)
-                    )
-                  }
-                  onEnterSplit={handleEnterSplit}
-                  onPasteNodes={handlePasteNodes}
-                  onBackspaceAtStart={handleBackspaceAtStart}
-                  onIndent={(nodeId) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: indentNode(d.nodes, nodeId) }), true);
-                    requestFocus(nodeId, 'text');
-                  }}
-                  onOutdent={(nodeId) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: outdentNode(d.nodes, nodeId) }), true);
-                    requestFocus(nodeId, 'text');
-                  }}
-                  onMoveUp={(nodeId) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: moveNodeUp(d.nodes, nodeId) }), true);
-                    requestFocus(nodeId, 'text');
-                  }}
-                  onMoveDown={(nodeId) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: moveNodeDown(d.nodes, nodeId) }), true);
-                    requestFocus(nodeId, 'text');
-                  }}
-                  onMoveDrag={(dragId, targetId, position) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: moveNodeToTarget(d.nodes, dragId, targetId, position) }), true);
-                    showToast('已调整主题顺序');
-                  }}
-                  onDuplicateNode={(nodeId) => {
-                    const target = findNode(activeDoc.nodes, nodeId);
-                    if (!target) return;
-                    const copy = cloneSubtree(target, true);
-                    mutateActiveDoc((d) => ({ ...d, nodes: insertSiblingAfter(d.nodes, nodeId, copy) }), true);
-                    requestFocus(copy.id, 'text');
-                    showToast('已复制主题');
-                  }}
-                  onDeleteOnlyCurrent={(nodeId) => {
-                    mutateActiveDoc((d) => {
-                      const next = deleteOnlyCurrentNode(d.nodes, nodeId);
-                      return { ...d, nodes: next.length ? next : [createNode({ html: '' })] };
-                    }, true, true);
-                    showToast('已删除当前主题并保留下级');
-                  }}
-                  onDeleteNode={(nodeId) => {
-                    mutateActiveDoc((d) => {
-                      const { nodes: next } = removeNode(d.nodes, nodeId);
-                      return { ...d, nodes: next.length ? next : [createNode({ html: '' })] };
-                    }, true, true);
-                    showToast('已删除主题');
-                  }}
-                  onToggleSiblingsCollapsed={(nodeId) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: toggleSiblingsCollapsed(d.nodes, nodeId) }));
-                  }}
-                  onExpandToLevel={(level) => {
-                    mutateActiveDoc((d) => ({ ...d, nodes: expandToLevel(d.nodes, level) }));
-                    showToast(`已展开至第 ${level} 级`);
-                  }}
-                  onBatchAction={(ids, action) => {
-                    mutateActiveDoc((d) => {
-                      let next = d.nodes;
-                      if (action === 'delete') {
-                        for (const id of ids) next = removeNode(next, id).nodes;
-                        if (next.length === 0) next = [createNode({ html: '' })];
-                      } else if (action === 'indent') {
-                        for (const id of ids) next = indentNode(next, id);
-                      } else if (action === 'outdent') {
-                        for (const id of [...ids].reverse()) next = outdentNode(next, id);
-                      } else if (action === 'todo') {
-                        for (const id of ids) {
-                          next = updateNode(next, id, (n) => ({
-                            ...n,
-                            checked: n.checked === null || n.checked === undefined ? false : null,
-                          }));
-                        }
-                      } else if (action === 'highlight') {
-                        for (const id of ids) {
-                          next = updateNode(next, id, (n) => ({
-                            ...n,
-                            html: applyWholeNodeFormat(n.html, { type: 'highlight', key: 'yellow' }),
-                          }));
-                        }
-                      }
-                      return { ...d, nodes: next };
-                    }, true, true);
-                    showToast(`已批量处理 ${ids.length} 条主题`);
-                  }}
-                  onExportBranch={(nodeId) => {
-                    const target = findNode(activeDoc.nodes, nodeId);
-                    if (!target) return;
-                    const name = (stripHtml(target.html) || '分支').slice(0, 24).replace(/[\\/:*?"<>|]/g, '_');
-                    triggerDownload(`${name}.md`, nodesToMarkdown([target]), 'text/markdown;charset=utf-8');
-                    showToast(`已导出分支「${name}.md」`);
-                  }}
-                  onCopyNodeLink={(nodeId) => {
-                    const url = `${window.location.origin}${window.location.pathname}#doc=${encodeURIComponent(activeDoc.id)}&node=${encodeURIComponent(nodeId)}`;
-                    navigator.clipboard?.writeText(url);
-                    showToast('已复制主题直达链接');
-                  }}
-                  onAddImagesToNode={handleAddImagesToNode}
-                  onTriggerImagePicker={(nodeId) => {
-                    imgTargetNodeRef.current = nodeId;
-                    imgUploadInputRef.current?.click();
-                  }}
+                  onTriggerUploadMd={attachmentActions.triggerUploadMd}
+                  onUpdateNodeHtml={outlineActions.onUpdateNodeHtml}
+                  onPatchNode={outlineActions.onPatchNode}
+                  onEnterSplit={outlineActions.onEnterSplit}
+                  onPasteNodes={outlineActions.onPasteNodes}
+                  onBackspaceAtStart={outlineActions.onBackspaceAtStart}
+                  onIndent={outlineActions.onIndent}
+                  onOutdent={outlineActions.onOutdent}
+                  onMoveUp={outlineActions.onMoveUp}
+                  onMoveDown={outlineActions.onMoveDown}
+                  onMoveDrag={outlineActions.onMoveDrag}
+                  onDuplicateNode={outlineActions.onDuplicateNode}
+                  onDeleteOnlyCurrent={outlineActions.onDeleteOnlyCurrent}
+                  onDeleteNode={outlineActions.onDeleteNode}
+                  onToggleSiblingsCollapsed={outlineActions.onToggleSiblingsCollapsed}
+                  onExpandToLevel={outlineActions.onExpandToLevel}
+                  onBatchAction={outlineActions.onBatchAction}
+                  onExportBranch={outlineActions.onExportBranch}
+                  onCopyNodeLink={outlineActions.onCopyNodeLink}
+                  onAddImagesToNode={attachmentActions.handleAddImagesToNode}
+                  onTriggerImagePicker={attachmentActions.onTriggerImagePicker}
                   onOpenLightbox={(imageId) => setLightboxImageId(imageId)}
                   onRequestFocus={requestFocus}
                   onToast={showToast}
@@ -1186,7 +485,7 @@ export const App: React.FC = () => {
                 />
               )}
 
-              {/* Right-Side Split Markdown Viewer (Exact User Screenshot!) */}
+              {/* Right-Side Split Markdown Viewer */}
               {isPreviewOpen && activeAttachmentId && (
                 <>
                   <div
@@ -1202,21 +501,9 @@ export const App: React.FC = () => {
                     activeAttachmentId={activeAttachmentId}
                     widthPercent={previewWidthPct}
                     onSelectAttachment={(id) => setActiveAttachmentId(id)}
-                    onUploadClick={() => mdUploadInputRef.current?.click()}
-                    onUpdateAttachmentContent={(attId, content) =>
-                      mutateActiveDoc((d) => ({
-                        ...d,
-                        attachments: d.attachments.map((a) =>
-                          a.id === attId ? { ...a, content, size: new Blob([content]).size, updatedAt: Date.now() } : a
-                        ),
-                      }))
-                    }
-                    onDeleteAttachment={(attId) => {
-                      const remaining = activeDoc.attachments.filter((a) => a.id !== attId);
-                      mutateActiveDoc((d) => ({ ...d, attachments: remaining }));
-                      setActiveAttachmentId(remaining[0]?.id || null);
-                      showToast('已移除 Markdown 附件');
-                    }}
+                    onUploadClick={attachmentActions.triggerUploadMd}
+                    onUpdateAttachmentContent={attachmentActions.onUpdateAttachmentContent}
+                    onDeleteAttachment={attachmentActions.onDeleteAttachment}
                     onToggleWide={() => setPreviewWidthPct((w) => (w >= 56 ? 45 : 62))}
                     onClose={() => setActiveAttachmentId(null)}
                     onToast={showToast}
@@ -1238,158 +525,29 @@ export const App: React.FC = () => {
               historyStructures={state.historyStructures || []}
               historyThemes={state.historyThemes || []}
               formatBrush={formatBrush}
-              onChangeStructure={(structure: MindmapStructureConfig) => {
-                mutateActiveDoc((d) => ({ ...d, mindmapStructure: structure }));
-                setState((s) => {
-                  const prev = s.historyStructures || [];
-                  const next = [structure, ...prev.filter((x) => !sameStructure(x, structure))].slice(0, 8);
-                  return { ...s, historyStructures: next };
-                });
-              }}
-              onChangeTheme={(themeId: MindmapThemeId) => {
-                mutateActiveDoc((d) => ({ ...d, mindmapTheme: themeId }));
-                setState((s) => {
-                  const prev = s.historyThemes || [];
-                  const next = [themeId, ...prev.filter((x) => x !== themeId)].slice(0, 8);
-                  return { ...s, historyThemes: next };
-                });
-              }}
-              onChangeCustomBg={(bg: string) =>
-                mutateActiveDoc((d) => ({ ...d, mindmapBg: bg }))
-              }
-              onSaveDefaultStructure={() => {
-                const curr = resolveMindmapStructure(
-                  activeDoc.mindmapStructure || state.defaultMindmapStructure,
-                  activeDoc.mindmapLayout
-                );
-                setState((s) => ({ ...s, defaultMindmapStructure: curr }));
-                showToast('已将当前导图结构设为新建文档默认样式');
-              }}
-              onSaveDefaultTheme={() => {
-                const curr = resolveMindmapTheme(activeDoc.mindmapTheme || state.defaultMindmapTheme).id;
-                setState((s) => ({ ...s, defaultMindmapTheme: curr }));
-                showToast('已将当前导图配色设为新建文档默认样式');
-              }}
+              onChangeStructure={mindmapActions.onChangeStructure}
+              onChangeTheme={mindmapActions.onChangeTheme}
+              onChangeCustomBg={mindmapActions.onChangeCustomBg}
+              onSaveDefaultStructure={mindmapActions.onSaveDefaultStructure}
+              onSaveDefaultTheme={mindmapActions.onSaveDefaultTheme}
               onSetFormatBrush={setFormatBrush}
-              onUpdateTitle={(title) => mutateActiveDoc((d) => ({ ...d, title }), true)}
-              onUpdateNodeHtml={(nodeId, html, recordUndo = true) =>
-                mutateActiveDoc(
-                  (d) => ({
-                    ...d,
-                    nodes: updateNode(d.nodes, nodeId, (n) => ({ ...n, html, updatedAt: Date.now() })),
-                  }),
-                  recordUndo,
-                  true
-                )
-              }
-              onPatchNode={(nodeId, patch, recordUndo = false) =>
-                mutateActiveDoc(
-                  (d) => ({
-                    ...d,
-                    nodes: updateNode(d.nodes, nodeId, (n) => ({ ...n, ...patch, updatedAt: Date.now() })),
-                  }),
-                  recordUndo,
-                  Boolean(patch.html !== undefined)
-                )
-              }
-              onAddChild={(parentId) => {
-                const fresh = createNode({ html: '新分支主题' });
-                mutateActiveDoc(
-                  (d) => ({
-                    ...d,
-                    nodes: parentId ? appendChild(d.nodes, parentId, fresh) : [...d.nodes, fresh],
-                  }),
-                  true,
-                  true
-                );
-                return fresh.id;
-              }}
-              onAddSibling={(nodeId) => {
-                const fresh = createNode({ html: '新同级主题' });
-                mutateActiveDoc((d) => ({ ...d, nodes: insertSiblingAfter(d.nodes, nodeId, fresh) }), true, true);
-                return fresh.id;
-              }}
-              onInsertParent={(nodeId) => {
-                const freshParent = createNode({ html: '上级主题' });
-                mutateActiveDoc(
-                  (d) => ({ ...d, nodes: insertParentAbove(d.nodes, nodeId, freshParent) }),
-                  true,
-                  true
-                );
-                return freshParent.id;
-              }}
-              onDuplicateNode={(nodeId) => {
-                const target = findNode(activeDoc.nodes, nodeId);
-                if (!target) return null;
-                const copy = cloneSubtree(target, true);
-                mutateActiveDoc((d) => ({ ...d, nodes: insertSiblingAfter(d.nodes, nodeId, copy) }), true, true);
-                showToast('已创建副本');
-                return copy.id;
-              }}
-              onPasteSubtree={(targetParentId, subtree) => {
-                const fresh = cloneSubtree(subtree, true);
-                mutateActiveDoc(
-                  (d) => ({
-                    ...d,
-                    nodes: targetParentId ? appendChild(d.nodes, targetParentId, fresh) : [...d.nodes, fresh],
-                  }),
-                  true,
-                  true
-                );
-                return fresh.id;
-              }}
-              onPasteNodes={(targetParentId, pastedNodes) => {
-                if (pastedNodes.length === 0) return null;
-                const cloned = pastedNodes.map((n) => cloneSubtree(n, true));
-                const totalCount = cloned.reduce((acc, n) => acc + countSubtreeNodes(n), 0);
-                mutateActiveDoc(
-                  (d) => ({
-                    ...d,
-                    nodes: targetParentId
-                      ? appendChildren(d.nodes, targetParentId, cloned)
-                      : [...d.nodes, ...cloned],
-                  }),
-                  true,
-                  true
-                );
-                showToast(`已粘贴 ${totalCount} 条主题（保留层级与格式）`);
-                return cloned[cloned.length - 1].id;
-              }}
-              onDeleteOnlyCurrent={(nodeId) => {
-                mutateActiveDoc((d) => {
-                  const next = deleteOnlyCurrentNode(d.nodes, nodeId);
-                  return { ...d, nodes: next.length ? next : [createNode({ html: '' })] };
-                }, true, true);
-                showToast('已仅删除当前主题');
-              }}
-              onDeleteNode={(nodeId) => {
-                mutateActiveDoc((d) => {
-                  const { nodes: next } = removeNode(d.nodes, nodeId);
-                  return { ...d, nodes: next.length ? next : [createNode({ html: '' })] };
-                }, true, true);
-              }}
-              onToggleSiblingsCollapsed={(nodeId) => {
-                mutateActiveDoc((d) => ({ ...d, nodes: toggleSiblingsCollapsed(d.nodes, nodeId) }));
-              }}
+              onUpdateTitle={mindmapActions.onUpdateTitle}
+              onUpdateNodeHtml={mindmapActions.onUpdateNodeHtml}
+              onPatchNode={mindmapActions.onPatchNode}
+              onAddChild={mindmapActions.onAddChild}
+              onAddSibling={mindmapActions.onAddSibling}
+              onInsertParent={mindmapActions.onInsertParent}
+              onDuplicateNode={mindmapActions.onDuplicateNode}
+              onPasteSubtree={mindmapActions.onPasteSubtree}
+              onPasteNodes={mindmapActions.onPasteNodes}
+              onDeleteOnlyCurrent={mindmapActions.onDeleteOnlyCurrent}
+              onDeleteNode={mindmapActions.onDeleteNode}
+              onToggleSiblingsCollapsed={mindmapActions.onToggleSiblingsCollapsed}
               onDrillInto={(nodeId) => setDrilledId(nodeId)}
-              onReparentNode={(dragId, targetParentId) => {
-                mutateActiveDoc(
-                  (d) => ({ ...d, nodes: moveNodeToTarget(d.nodes, dragId, targetParentId, 'child') }),
-                  true,
-                  true
-                );
-                showToast('已调整节点归属');
-              }}
-              onUpdateConnections={(connections: MindmapConnection[]) =>
-                mutateActiveDoc((d) => ({ ...d, connections }), true)
-              }
-              onUpdateSummaries={(summaries: MindmapSummary[]) =>
-                mutateActiveDoc((d) => ({ ...d, summaries }), true)
-              }
-              onTriggerImagePicker={(nodeId) => {
-                imgTargetNodeRef.current = nodeId;
-                imgUploadInputRef.current?.click();
-              }}
+              onReparentNode={mindmapActions.onReparentNode}
+              onUpdateConnections={mindmapActions.onUpdateConnections}
+              onUpdateSummaries={mindmapActions.onUpdateSummaries}
+              onTriggerImagePicker={attachmentActions.onTriggerImagePicker}
               onOpenLightbox={(imageId) => setLightboxImageId(imageId)}
               onToast={showToast}
             />
@@ -1399,34 +557,34 @@ export const App: React.FC = () => {
 
       {/* Hidden File Inputs: Strict .md attachment upload & Image upload */}
       <input
-        ref={mdUploadInputRef}
+        ref={attachmentActions.mdUploadInputRef}
         type="file"
         accept=".md,.markdown"
         multiple
         hidden
         data-testid="md-upload-input"
         onChange={(e) => {
-          handleMdFileUpload(e.target.files);
+          attachmentActions.handleMdFileUpload(e.target.files);
           e.target.value = '';
         }}
       />
       <input
-        ref={imgUploadInputRef}
+        ref={attachmentActions.imgUploadInputRef}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif"
         multiple
         hidden
         data-testid="image-upload-input"
         onChange={(e) => {
-          const targetId = imgTargetNodeRef.current;
+          const targetId = attachmentActions.imgTargetNodeRef.current;
           if (targetId && e.target.files?.length) {
-            handleAddImagesToNode(targetId, Array.from(e.target.files));
+            attachmentActions.handleAddImagesToNode(targetId, Array.from(e.target.files));
           }
           e.target.value = '';
         }}
       />
       <input
-        ref={importDocInputRef}
+        ref={attachmentActions.importDocInputRef}
         type="file"
         accept=".md,.markdown,.opml,.xml,.txt"
         hidden
@@ -1435,41 +593,7 @@ export const App: React.FC = () => {
           const file = e.target.files?.[0];
           e.target.value = '';
           if (!file) return;
-          const text = await file.text();
-          const { format, folderId } = importConfigRef.current;
-          const lower = file.name.toLowerCase();
-          const parsed =
-            format === 'opml' || lower.endsWith('.opml') || lower.endsWith('.xml')
-              ? opmlToNodes(text)
-              : format === 'txt' || lower.endsWith('.txt')
-                ? plainTextToNodes(text, file.name.replace(/\.txt$/i, ''))
-                : markdownToNodes(text);
-          const fresh: DocItem = {
-            id: uid('doc'),
-            title: parsed.title || file.name.replace(/\.(md|markdown|opml|xml|txt)$/i, ''),
-            folderId,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            nodes: parsed.nodes,
-            attachments: [],
-            snapshots: [],
-            mindmapLayout: 'balanced',
-            mindmapTheme: 'classic',
-          };
-          setDrilledId(null);
-          setActiveAttachmentId(null);
-          setState((s) => ({
-            ...s,
-            docs: [fresh, ...s.docs],
-            folders: folderId
-              ? s.folders.map((f) => (f.id === folderId ? { ...f, collapsed: false } : f))
-              : s.folders,
-            activeDocId: fresh.id,
-            sidebarFilter: 'all',
-            viewMode: 'outline',
-          }));
-          setRenderEpoch((ep) => ep + 1);
-          showToast(`已导入「${fresh.title}」`);
+          await attachmentActions.handleImportFile(file);
         }}
       />
 
@@ -1498,26 +622,7 @@ export const App: React.FC = () => {
       {modal === 'export' && (
         <ExportImportModal
           doc={activeDoc}
-          onImportMarkdownAsDoc={(filename, content) => {
-            const parsed = markdownToNodes(content);
-            const fresh: DocItem = {
-              id: uid('doc'),
-              title: parsed.title || filename.replace(/\.(md|markdown)$/i, ''),
-              folderId: null,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-              nodes: parsed.nodes,
-              attachments: [],
-              snapshots: [],
-              mindmapLayout: 'balanced',
-              mindmapTheme: 'classic',
-            };
-            setDrilledId(null);
-            setActiveAttachmentId(null);
-            setState((s) => ({ ...s, docs: [fresh, ...s.docs], activeDocId: fresh.id, viewMode: 'outline' }));
-            setRenderEpoch((e) => e + 1);
-            showToast(`已导入「${fresh.title}」`);
-          }}
+          onImportMarkdownAsDoc={attachmentActions.onImportMarkdownAsDoc}
           onClose={() => setModal(null)}
           onToast={showToast}
         />
@@ -1548,54 +653,9 @@ export const App: React.FC = () => {
               ? state.folders.find((f) => f.id === templateTargetFolderId)?.name || null
               : null
           }
-          onUseTemplate={(tpl) => {
-            const fresh: DocItem = {
-              id: uid('doc'),
-              title: tpl.title,
-              folderId: templateTargetFolderId,
-              createdAt: Date.now(),
-              updatedAt: Date.now(),
-              nodes: tpl.nodes.map((n) => cloneSubtree(n, true)),
-              attachments: [],
-              snapshots: [],
-              mindmapLayout: 'balanced',
-              mindmapTheme: 'classic',
-            };
-            setDrilledId(null);
-            setActiveAttachmentId(null);
-            setModal(null);
-            setState((s) => ({
-              ...s,
-              docs: [fresh, ...s.docs],
-              folders: templateTargetFolderId
-                ? s.folders.map((f) => (f.id === templateTargetFolderId ? { ...f, collapsed: false } : f))
-                : s.folders,
-              activeDocId: fresh.id,
-              sidebarFilter: 'all',
-              viewMode: 'outline',
-            }));
-            setRenderEpoch((ep) => ep + 1);
-            showToast(`已从模板创建「${tpl.title}」`);
-          }}
-          onDeleteCustomTemplate={(tplId) => {
-            setState((s) => ({
-              ...s,
-              customTemplates: s.customTemplates.filter((t) => t.id !== tplId),
-            }));
-            showToast('已删除个人模板');
-          }}
-          onSaveCurrentAsTemplate={() => {
-            const tpl: TemplateItem = {
-              id: uid('tpl'),
-              title: activeDoc.title || '自定义模板',
-              categories: ['推荐模板'],
-              isCustom: true,
-              createdAt: Date.now(),
-              nodes: activeDoc.nodes.map((n) => cloneSubtree(n, true)),
-            };
-            setState((s) => ({ ...s, customTemplates: [tpl, ...s.customTemplates] }));
-            showToast(`已将「${tpl.title}」保存到我的模板`);
-          }}
+          onUseTemplate={docActions.onUseTemplate}
+          onDeleteCustomTemplate={docActions.onDeleteCustomTemplate}
+          onSaveCurrentAsTemplate={docActions.onSaveCurrentAsTemplate}
           onClose={() => setModal(null)}
         />
       )}

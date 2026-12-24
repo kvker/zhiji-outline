@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlignLeft,
   ArrowLeft,
@@ -31,14 +31,12 @@ import type {
   DisplaySettings,
   DocAttachment,
   DocItem,
-  DragTarget,
   FeatureSwitches,
   FormatBrush,
   OutlineNode,
 } from '../types';
 import {
   countStats,
-  countSubtreeNodes,
   findNode,
   flattenVisible,
   stripHtml,
@@ -50,7 +48,6 @@ import {
   extractNodeFormatBrush,
   getCaretOffset,
   insertInlineHtmlAtCaret,
-  inspectSelectionFormats,
   sanitizeInlineHtml,
   setCaretOffset,
   splitHtmlAtCaret,
@@ -59,13 +56,18 @@ import {
 } from '../utils/richText';
 import {
   parseClipboardToOutline,
-  serializeNodesToClipboard,
 } from '../utils/clipboardPaste';
-import { FloatingFormatBar, type FloatToolbarState } from './FloatingFormatBar';
+import { FloatingFormatBar } from './FloatingFormatBar';
 import { EditableNodeText } from './outline/EditableNodeText';
 import { AutoResizeTextarea } from './outline/AutoResizeTextarea';
 import { TopicActionMenu } from './TopicActionMenu';
 import { createDefaultTable, InlineTableEditor } from './InlineTableEditor';
+import { useOutlineSelection } from '../features/editor/useOutlineSelection';
+import { useFloatingFormatBar } from '../features/editor/useFloatingFormatBar';
+import { useOutlineFocusRequest } from '../features/editor/useOutlineFocusRequest';
+import { useTocSpy } from '../features/editor/useTocSpy';
+import { useOutlineDrag } from '../features/editor/useOutlineDrag';
+import { removeImage, reorderImages, resizeImage } from '../features/editor/imageOps';
 
 interface OutlineEditorProps {
   doc: DocItem;
@@ -173,300 +175,56 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   const editorRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const noteRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const savedRangeRef = useRef<Range | null>(null);
   const composingRef = useRef(false);
 
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
-  const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
-  const multiAnchorRef = useRef<string | null>(null);
-  const multiCursorRef = useRef<string | null>(null);
-
   const [editingNoteIds, setEditingNoteIds] = useState<Set<string>>(new Set());
-  const [floatBar, setFloatBar] = useState<FloatToolbarState | null>(null);
   const [topicMenu, setTopicMenu] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
   const [dropFileNodeId, setDropFileNodeId] = useState<string | null>(null);
-
-  // Pointer drag state for reordering/nesting nodes
-  const [dragState, setDragState] = useState<{
-    nodeId: string;
-    label: string;
-    subtreeCount: number;
-    pointerX: number;
-    pointerY: number;
-    target: DragTarget | null;
-  } | null>(null);
-  const dragOriginRef = useRef<{
-    nodeId: string;
-    startX: number;
-    startY: number;
-    active: boolean;
-    label: string;
-    subtreeCount: number;
-  } | null>(null);
 
   const drilledNode = drilledId ? findNode(doc.nodes, drilledId) : null;
   const rootNodes = drilledNode ? drilledNode.children : doc.nodes;
   const visibleFlat = flattenVisible(doc.nodes, drilledId);
   const stats = countStats(doc.nodes);
 
-  const clearMultiSelect = useCallback(() => {
-    setSelectedNodeIds(new Set());
-    multiAnchorRef.current = null;
-    multiCursorRef.current = null;
-  }, []);
+  const { selectedNodeIds, clearMultiSelect, extendMultiSelect, selectRange } = useOutlineSelection({
+    visibleFlat,
+    onBatchAction,
+    onToast,
+  });
 
-  // Multi-select keyboard handlers when multiple rows are selected
-  useEffect(() => {
-    if (selectedNodeIds.size < 2) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        clearMultiSelect();
-        return;
-      }
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-        e.preventDefault();
-        onBatchAction([...selectedNodeIds], 'delete');
-        clearMultiSelect();
-        return;
-      }
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        onBatchAction([...selectedNodeIds], e.shiftKey ? 'outdent' : 'indent');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    const onCopy = (e: ClipboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
-      const ordered = visibleFlat
-        .filter((it) => selectedNodeIds.has(it.node.id))
-        .map((it) => it.node);
-      // Avoid duplicating descendants if an ancestor is already in the selection
-      const topOnly = ordered.filter((n) => {
-        for (const other of ordered) {
-          if (other.id !== n.id && findNode(other.children, n.id)) return false;
-        }
-        return true;
-      });
-      if (topOnly.length === 0 || !e.clipboardData) return;
-      e.preventDefault();
-      const { html, plain } = serializeNodesToClipboard(topOnly);
-      e.clipboardData.setData('text/html', html);
-      e.clipboardData.setData('text/plain', plain);
-      onToast(`已复制 ${topOnly.length} 条主题（含层级与格式）`);
-    };
-    window.addEventListener('copy', onCopy);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('copy', onCopy);
-    };
-  }, [selectedNodeIds, clearMultiSelect, onBatchAction, visibleFlat, onToast]);
+  const { floatBar, setFloatBar, savedRangeRef, refreshFloatingBar } = useFloatingFormatBar({
+    docNodes: doc.nodes,
+    showHoverToolbar: features.showHoverToolbar,
+    editorRefs,
+    resetKey: `${doc.id}|${drilledId ?? ''}`,
+  });
 
-  // Focus management when focusRequest increments
-  useEffect(() => {
-    if (!focusRequest) return;
-    const { nodeId, field = 'text', offset } = focusRequest;
-    if (field === 'note') {
-      setEditingNoteIds((prev) => new Set(prev).add(nodeId));
-      requestAnimationFrame(() => {
-        const ta = noteRefs.current.get(nodeId);
-        if (ta) {
-          ta.focus();
-          const len = ta.value.length;
-          ta.setSelectionRange(len, len);
-        }
-      });
-      return;
-    }
-    requestAnimationFrame(() => {
-      const el = editorRefs.current.get(nodeId);
-      if (el) {
-        el.focus();
-        setFocusedNodeId(nodeId);
-        setCaretOffset(el, offset === undefined ? (el.textContent || '').length : offset);
-      }
-    });
-  }, [focusRequest]);
+  const { dragState, beginDrag } = useOutlineDrag({
+    rowRefs,
+    onMoveDrag,
+    onSelectDrill,
+  });
 
-  // Selection watcher for FloatingFormatBar
-  const refreshFloatingBar = useCallback(() => {
-    if (!features.showHoverToolbar) {
-      setFloatBar(null);
-      return;
-    }
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
-      setFloatBar(null);
-      return;
-    }
-    const text = sel.toString();
-    if (!text.trim()) {
-      setFloatBar(null);
-      return;
-    }
-    const range = sel.getRangeAt(0);
-    let matchedId: string | null = null;
-    let matchedEl: HTMLDivElement | null = null;
-    for (const [id, el] of editorRefs.current.entries()) {
-      if (el.contains(range.commonAncestorContainer)) {
-        matchedId = id;
-        matchedEl = el;
-        break;
-      }
-    }
-    if (!matchedId || !matchedEl) {
-      setFloatBar(null);
-      return;
-    }
-    const node = findNode(doc.nodes, matchedId);
-    if (!node) {
-      setFloatBar(null);
-      return;
-    }
-    savedRangeRef.current = range.cloneRange();
-    const rect = range.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return;
+  useOutlineFocusRequest({
+    focusRequest,
+    editorRefs,
+    noteRefs,
+    setEditingNoteIds,
+    setFocusedNodeId,
+  });
 
-    setFloatBar({
-      nodeId: matchedId,
-      top: Math.max(58, rect.top - 50),
-      left: rect.left + rect.width / 2 - 240,
-      formats: inspectSelectionFormats(matchedEl),
-      heading: node.heading || 0,
-      hasTodo: node.checked !== null && node.checked !== undefined,
-      hasTable: Boolean(node.table),
-    });
-  }, [doc.nodes, features.showHoverToolbar]);
+  useTocSpy({
+    scrollContainerRef,
+    rowRefs,
+    tocScrollLockUntil,
+    onActiveTocChange,
+  });
 
-  useEffect(() => {
-    setFloatBar(null);
+  React.useEffect(() => {
     clearMultiSelect();
   }, [doc.id, drilledId, clearMultiSelect]);
-
-  useEffect(() => {
-    const onSelChange = () => {
-      requestAnimationFrame(refreshFloatingBar);
-    };
-    document.addEventListener('selectionchange', onSelChange);
-    return () => document.removeEventListener('selectionchange', onSelChange);
-  }, [refreshFloatingBar]);
-
-  // Active TOC tracking on scroll
-  useEffect(() => {
-    const scroller = scrollContainerRef.current;
-    if (!scroller) return;
-    let raf = 0;
-    const onScroll = () => {
-      if (Date.now() < tocScrollLockUntil.current) return;
-      if (raf) cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const scRect = scroller.getBoundingClientRect();
-        let bestId: string | null = null;
-        let bestDist = Infinity;
-        for (const [id, row] of rowRefs.current.entries()) {
-          const r = row.getBoundingClientRect();
-          const dist = Math.abs(r.top - (scRect.top + 88));
-          if (r.bottom >= scRect.top && dist < bestDist) {
-            bestDist = dist;
-            bestId = id;
-          }
-        }
-        if (bestId) onActiveTocChange(bestId);
-      });
-    };
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      scroller.removeEventListener('scroll', onScroll);
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, [onActiveTocChange, scrollContainerRef, tocScrollLockUntil]);
-
-  // Pointer drag-and-drop handlers for node bullets
-  useEffect(() => {
-    const computeTarget = (clientX: number, clientY: number, dragId: string): DragTarget | null => {
-      const entries = [...rowRefs.current.entries()]
-        .filter(([id]) => id !== dragId)
-        .map(([id, el]) => ({ id, el, rect: el.getBoundingClientRect() }))
-        .sort((a, b) => a.rect.top - b.rect.top);
-
-      if (!entries.length) return null;
-
-      let chosen = entries[0];
-      let minDist = Infinity;
-      for (const item of entries) {
-        const mid = item.rect.top + item.rect.height / 2;
-        const dist = Math.abs(clientY - mid);
-        if (dist < minDist) {
-          minDist = dist;
-          chosen = item;
-        }
-      }
-
-      const { rect, id } = chosen;
-      const relY = (clientY - rect.top) / Math.max(1, rect.height);
-      const indentRight = clientX > rect.left + 44;
-
-      let position: 'before' | 'after' | 'child';
-      if (relY < 0.3) {
-        position = 'before';
-      } else if (relY > 0.72) {
-        position = indentRight ? 'child' : 'after';
-      } else {
-        position = indentRight ? 'child' : relY < 0.5 ? 'before' : 'after';
-      }
-
-      const lineTop = position === 'before' ? rect.top - 1 : rect.bottom + 1;
-      const lineLeft = position === 'child' ? rect.left + 28 : rect.left;
-      const lineWidth = Math.max(160, rect.width - (position === 'child' ? 28 : 0));
-      return { targetId: id, position, depth: 0, lineTop, lineLeft, lineWidth };
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      const origin = dragOriginRef.current;
-      if (!origin) return;
-      const dist = Math.hypot(e.clientX - origin.startX, e.clientY - origin.startY);
-      if (!origin.active && dist < 6) return;
-      origin.active = true;
-      const target = computeTarget(e.clientX, e.clientY, origin.nodeId);
-      setDragState({
-        nodeId: origin.nodeId,
-        label: origin.label,
-        subtreeCount: origin.subtreeCount,
-        pointerX: e.clientX,
-        pointerY: e.clientY,
-        target,
-      });
-    };
-
-    const onPointerUp = () => {
-      const origin = dragOriginRef.current;
-      dragOriginRef.current = null;
-      if (!origin) return;
-      if (!origin.active) {
-        onSelectDrill(origin.nodeId);
-        return;
-      }
-      setDragState((curr) => {
-        if (curr?.target) {
-          onMoveDrag(curr.nodeId, curr.target.targetId, curr.target.position);
-        }
-        return null;
-      });
-    };
-
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    return () => {
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-    };
-  }, [onMoveDrag, onSelectDrill]);
 
   const handleApplyInlineFormat = (action: InlineFormatAction) => {
     if (!floatBar) return;
@@ -496,38 +254,13 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
     onToast(continuous ? '已开启连续格式刷，点击主题行应用（Esc 退出）' : '已复制主题样式，点击目标主题行应用');
   };
 
-  const extendMultiSelect = (fromId: string, direction: -1 | 1) => {
-    const anchor = multiAnchorRef.current || fromId;
-    multiAnchorRef.current = anchor;
-    const cursor = multiCursorRef.current || fromId;
-    const curIdx = visibleFlat.findIndex((item) => item.node.id === cursor);
-    const nextIdx = Math.max(0, Math.min(visibleFlat.length - 1, curIdx + direction));
-    const nextId = visibleFlat[nextIdx]?.node.id;
-    if (!nextId) return;
-    multiCursorRef.current = nextId;
-    const anchorIdx = visibleFlat.findIndex((item) => item.node.id === anchor);
-    if (anchorIdx === -1) return;
-    const lo = Math.min(anchorIdx, nextIdx);
-    const hi = Math.max(anchorIdx, nextIdx);
-    const nextSet = new Set<string>();
-    for (let i = lo; i <= hi; i++) nextSet.add(visibleFlat[i].node.id);
-    window.getSelection()?.removeAllRanges();
-    setSelectedNodeIds(nextSet);
-  };
-
   // Image resize drag handler
   const startImageResize = (nodeId: string, imgId: string, startX: number, initialWidth: number) => {
     const onMove = (e: PointerEvent) => {
-      const nextW = Math.max(120, Math.min(720, Math.round(initialWidth + (e.clientX - startX))));
+      const nextW = initialWidth + (e.clientX - startX);
       const node = findNode(doc.nodes, nodeId);
       if (!node?.images) return;
-      onPatchNode(
-        nodeId,
-        {
-          images: node.images.map((im) => (im.id === imgId ? { ...im, width: nextW } : im)),
-        },
-        false
-      );
+      onPatchNode(nodeId, { images: resizeImage(node.images, imgId, nextW) }, false);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -540,17 +273,15 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   const reorderImage = (nodeId: string, idx: number, dir: -1 | 1) => {
     const node = findNode(doc.nodes, nodeId);
     if (!node?.images) return;
-    const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= node.images.length) return;
-    const next = [...node.images];
-    [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+    const next = reorderImages(node.images, idx, dir);
+    if (!next) return;
     onPatchNode(nodeId, { images: next }, true);
   };
 
   const deleteImage = (nodeId: string, imgId: string) => {
     const node = findNode(doc.nodes, nodeId);
     if (!node?.images) return;
-    onPatchNode(nodeId, { images: node.images.filter((im) => im.id !== imgId) }, true);
+    onPatchNode(nodeId, { images: removeImage(node.images, imgId) }, true);
   };
 
   const renderBranch = (node: OutlineNode, depth: number): React.ReactNode => {
@@ -616,19 +347,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
             // Shift+Click range multi-select
             if (e.shiftKey) {
               e.preventDefault();
-              const anchor = multiAnchorRef.current || focusedNodeId || node.id;
-              multiAnchorRef.current = anchor;
-              multiCursorRef.current = node.id;
-              const aIdx = visibleFlat.findIndex((it) => it.node.id === anchor);
-              const bIdx = visibleFlat.findIndex((it) => it.node.id === node.id);
-              if (aIdx >= 0 && bIdx >= 0) {
-                const lo = Math.min(aIdx, bIdx);
-                const hi = Math.max(aIdx, bIdx);
-                const s = new Set<string>();
-                for (let i = lo; i <= hi; i++) s.add(visibleFlat[i].node.id);
-                window.getSelection()?.removeAllRanges();
-                setSelectedNodeIds(s);
-              }
+              selectRange(node.id, focusedNodeId);
               return;
             }
             if (selectedNodeIds.size > 0) {
@@ -698,18 +417,7 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
             data-testid="node-bullet-btn"
             title="点击聚焦此主题；按住拖拽调整顺序与层级"
             aria-label={`聚焦 ${stripHtml(node.html) || '主题'}`}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              dragOriginRef.current = {
-                nodeId: node.id,
-                startX: e.clientX,
-                startY: e.clientY,
-                active: false,
-                label: stripHtml(node.html) || '未命名主题',
-                subtreeCount: countSubtreeNodes(node),
-              };
-            }}
+            onPointerDown={(e) => beginDrag(e, node)}
           >
             {node.icon ? (
               <span className="bullet-emoji">{node.icon}</span>
