@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const read = path => readFileSync(path, 'utf8');
 const root = new URL('../', import.meta.url);
 const { dependencies } = JSON.parse(read(new URL('package.json', root)));
-const sections = ['枝记 · Third-party notices', [
+const sections = ['采莲 · Third-party notices', [
   '示例照片来自 Unsplash，适用 https://unsplash.com/license',
   'samples/0.jpg  https://images.unsplash.com/photo-1785962973296-e53d75d843d4',
   'samples/1.jpg  https://images.unsplash.com/photo-1651331247530-819b1fbac069',

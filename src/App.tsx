@@ -203,12 +203,12 @@ export const App: React.FC = () => {
   }, [state.docs, state.activeDocId]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 枝记`;
+    document.title = `${activeDoc?.title || '无标题文档'} · 采莲`;
     setActiveTocNodeId(activeDoc?.nodes[0]?.id || null);
   }, [activeDoc?.id]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 枝记`;
+    document.title = `${activeDoc?.title || '无标题文档'} · 采莲`;
   }, [activeDoc?.title]);
 
   // Close attachment preview if active doc doesn't have that attachment
