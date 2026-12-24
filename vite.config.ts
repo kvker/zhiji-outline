@@ -25,13 +25,5 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          markdown: ['marked', 'highlight.js', 'dompurify', 'katex'],
-          icons: ['lucide-react'],
-        },
-      },
-    },
   },
 });

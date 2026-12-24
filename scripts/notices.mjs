@@ -18,7 +18,8 @@ for (const name of [...Object.keys(dependencies), 'scheduler']) {
     : realpathSync(new URL('node_modules/' + name, root));
   const file = filename => join(dir, filename);
   const { version } = JSON.parse(read(file('package.json')));
-  const license = { 'idb-keyval': 'LICENCE', marked: 'LICENSE.md' }[name] ?? 'LICENSE';
+  const candidates = [{ 'idb-keyval': 'LICENCE', marked: 'LICENSE.md' }[name], 'LICENSE', 'LICENSE.md', 'LICENCE'].filter(Boolean);
+  const license = candidates.find(f => { try { read(file(f)); return true; } catch { return false; } });
   sections.push(name + ' ' + version + '\n\n' + read(file(license)).trimEnd());
 }
 writeFileSync(new URL('dist/THIRD-PARTY-NOTICES.txt', root), sections.join('\n\n--------------------\n\n') + '\n');
