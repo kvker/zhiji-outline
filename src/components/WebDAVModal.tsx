@@ -13,7 +13,6 @@ import {
 import {
   loadSyncConfig,
   loadSyncMeta,
-  normalizeConfig,
   saveSyncConfig,
   syncNow,
   testWebDAVConnection,

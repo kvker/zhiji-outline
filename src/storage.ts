@@ -14,7 +14,7 @@ function mergeWithSeed(saved: AppState): AppState {
   return {
     ...seed,
     ...saved,
-    docs: docs.length > 0 ? docs : seed.docs,
+    docs,
     folders: Array.isArray(saved.folders)
       ? saved.folders.map((f) => ({ parentId: null, ...f }))
       : seed.folders,
@@ -36,7 +36,7 @@ function mergeWithSeed(saved: AppState): AppState {
 export async function loadAppState(): Promise<AppState> {
   try {
     const saved = await get<AppState>(STORAGE_KEY);
-    if (saved && Array.isArray(saved.docs) && saved.docs.length > 0) {
+    if (saved && Array.isArray(saved.docs)) {
       return mergeWithSeed(saved);
     }
   } catch {
@@ -47,7 +47,7 @@ export async function loadAppState(): Promise<AppState> {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
-      if (parsed && Array.isArray(parsed.docs) && parsed.docs.length > 0) {
+      if (parsed && Array.isArray(parsed.docs)) {
         return mergeWithSeed(parsed);
       }
     }
