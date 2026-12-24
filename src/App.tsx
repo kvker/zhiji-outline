@@ -228,8 +228,6 @@ export const App: React.FC = () => {
       if (hashDocId && loaded.docs.some((d) => d.id === hashDocId && !d.trashed)) {
         loaded.activeDocId = hashDocId;
       }
-      // 手机窄屏默认收起侧栏，避免打开页面就被侧栏遮住
-      if (window.innerWidth <= 820) loaded.sidebarOpen = false;
       setState(loaded);
       setHydrated(true);
       setRenderEpoch((e) => e + 1);
@@ -336,13 +334,9 @@ export const App: React.FC = () => {
   }, [state.docs, state.activeDocId]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 采荷笔记`;
+    document.title = '采荷笔记 · 大纲即脑图（思维导图）';
     setActiveTocNodeId(activeDoc?.nodes[0]?.id || null);
   }, [activeDoc?.id]);
-
-  useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 采荷笔记`;
-  }, [activeDoc?.title]);
 
   // Close attachment preview if active doc doesn't have that attachment
   useEffect(() => {

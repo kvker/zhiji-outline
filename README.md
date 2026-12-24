@@ -31,7 +31,7 @@ https://github.com/user-attachments/assets/92fd019a-1623-4661-b732-48c540432323
 
 ## 安装为 PWA（离线可用）
 
-支持添加到主屏幕（Android Chrome 菜单「安装应用」/ iOS Safari「添加到主屏幕」）；Service Worker 只缓存应用外壳，不缓存笔记数据和 WebDAV 请求，离线也能打开并继续写本地。移动端做了基础适配（窄屏默认收起侧栏、顶栏精简）。
+支持添加到主屏幕（Android Chrome 菜单「安装应用」/ iOS Safari「添加到主屏幕」）；Service Worker 只缓存应用外壳，不缓存笔记数据和 WebDAV 请求，离线也能打开并继续写本地。移动端按 PC 样式展示（viewport 固定 1280，可自行缩放），不做单独响应式限制。
 
 ## 本地运行
 
