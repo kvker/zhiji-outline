@@ -1,7 +1,7 @@
-<a href="https://note.wubantu.cn:8443/"><img src="docs/readme/zhiji.png" width="100%" alt="采莲 Cailian · 写成大纲，展开成图。上方是周末骑行计划的大纲，下方是同一份笔记的思维导图。"></a>
+<a href="https://note.wubantu.cn/"><img src="docs/readme/zhiji.png" width="100%" alt="采莲 Cailian · 写成大纲，展开成图。上方是周末骑行计划的大纲，下方是同一份笔记的思维导图。"></a>
 
 <p align="center">
-  <a href="https://note.wubantu.cn:8443/"><strong>打开采莲 ↗</strong></a> · <a href="#试试这几步">操作指南</a> · <a href="#本地运行">本地运行</a>
+  <a href="https://note.wubantu.cn/"><strong>打开采莲 ↗</strong></a> · <a href="#试试这几步">操作指南</a> · <a href="#本地运行">本地运行</a>
 </p>
 
 我喜欢幕布里那个切换视图的瞬间。刚才还在逐行写计划，一点就能看见整条路线。做采莲，是想把这种手感带到一个打开就能写、笔记留在自己浏览器里的小工具里。
@@ -37,7 +37,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开终端给出的本地地址。执行 `pnpm build` 完成类型检查与生产构建，用 `pnpm preview` 预览。部署时上传整个 `dist/` 目录的内容，无需配置后端。
+打开终端给出的本地地址。执行 `pnpm build` 完成类型检查与生产构建，用 `pnpm preview` 预览。
+
+生产部署：push 到 `main` 后 GitHub Actions 自动构建并把 `dist` 发布到 `deploy` 分支，上海服务器上的 `deploy-cailian.sh` 同步到 `/srv/www/cailian`，由 Caddy 直接托管 `https://note.wubantu.cn/`；WSL 上的 dev 模式继续服务 `https://note.wubantu.cn:8443/`。
 
 </details>
 
