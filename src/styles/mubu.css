@@ -244,17 +244,6 @@ button {
   justify-content: center;
   position: relative;
 }
-.avatar-dot.with-badge::after {
-  content: '';
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #f05a7e;
-  border: 1.5px solid var(--bg-topbar);
-}
 
 .sidebar-search-row {
   padding: 2px 12px 10px;

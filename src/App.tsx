@@ -5,7 +5,6 @@ import type {
   DisplaySettings,
   DocAttachment,
   DocItem,
-  DocSnapshot,
   FeatureSwitches,
   FormatBrush,
   MindmapConnection,
@@ -75,9 +74,7 @@ import { loadSyncConfig, syncNow, type WebDAVConfig } from './webdavSync';
 import {
   ExportImportModal,
   GlobalSearchModal,
-  HistoryDrawer,
   PresentationOverlay,
-  ShareModal,
   ShortcutsDrawer,
   TutorialModal,
 } from './components/Modals';
@@ -118,7 +115,7 @@ export const App: React.FC = () => {
 
   // Modals / Drawers / Lightbox / Toast
   const [lightboxImageId, setLightboxImageId] = useState<string | null>(null);
-  const [modal, setModal] = useState<'tutorial' | 'shortcuts' | 'share' | 'history' | 'export' | 'search' | 'present' | 'templates' | 'webdav' | null>(null);
+  const [modal, setModal] = useState<'tutorial' | 'shortcuts' | 'export' | 'search' | 'present' | 'templates' | 'webdav' | null>(null);
   const [templateTargetFolderId, setTemplateTargetFolderId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -314,12 +311,12 @@ export const App: React.FC = () => {
   }, [state.docs, state.activeDocId]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 采荷`;
+    document.title = `${activeDoc?.title || '无标题文档'} · 采荷笔记`;
     setActiveTocNodeId(activeDoc?.nodes[0]?.id || null);
   }, [activeDoc?.id]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 采荷`;
+    document.title = `${activeDoc?.title || '无标题文档'} · 采荷笔记`;
   }, [activeDoc?.title]);
 
   // Close attachment preview if active doc doesn't have that attachment
@@ -1010,10 +1007,8 @@ export const App: React.FC = () => {
             mutateActiveDoc((d) => ({ ...d, nodes: setAllCollapsed(d.nodes, !allCollapsed) }))
           }
           onToggleFind={() => setFindOpen((v) => !v)}
-          onOpenShare={() => setModal('share')}
           onUndo={handleUndo}
           onRedo={handleRedo}
-          onOpenHistory={() => setModal('history')}
           onUpdateDisplay={(patch: Partial<DisplaySettings>) =>
             setState((s) => ({ ...s, display: { ...s.display, ...patch } }))
           }
@@ -1597,34 +1592,6 @@ export const App: React.FC = () => {
       {/* Modals & Drawers */}
       {modal === 'tutorial' && <TutorialModal onClose={() => setModal(null)} />}
       {modal === 'shortcuts' && <ShortcutsDrawer onClose={() => setModal(null)} />}
-      {modal === 'share' && (
-        <ShareModal doc={activeDoc} onClose={() => setModal(null)} onToast={showToast} />
-      )}
-      {modal === 'history' && (
-        <HistoryDrawer
-          doc={activeDoc}
-          onSaveSnapshot={() => {
-            const snap: DocSnapshot = {
-              id: uid('snap'),
-              createdAt: Date.now(),
-              label: `手动快照 #${activeDoc.snapshots.length + 1}`,
-              title: activeDoc.title,
-              nodes: cloneTree(activeDoc.nodes),
-            };
-            mutateActiveDoc((d) => ({ ...d, snapshots: [snap, ...d.snapshots] }));
-            showToast('已保存当前版本快照');
-          }}
-          onRestoreSnapshot={(snap) => {
-            mutateActiveDoc(
-              (d) => ({ ...d, title: snap.title, nodes: cloneTree(snap.nodes) }),
-              true,
-              true
-            );
-            showToast(`已恢复到「${snap.label}」`);
-          }}
-          onClose={() => setModal(null)}
-        />
-      )}
       {modal === 'webdav' && (
         <WebDAVModal
           getState={() => stateRef.current}

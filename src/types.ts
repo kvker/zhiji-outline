@@ -170,7 +170,6 @@ export interface FeatureSwitches {
   showHoverToolbar: boolean;
   showSlashMenu: boolean;
   markdownShortcuts: boolean;
-  spellCheck: boolean;
 }
 
 export type SidebarFilter = 'all' | 'recent' | 'quick' | 'trash' | 'daily';

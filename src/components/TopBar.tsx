@@ -9,7 +9,6 @@ import {
   Download,
   Eye,
   GitBranch,
-  History,
   Keyboard,
   LayoutGrid,
   List,
@@ -19,7 +18,6 @@ import {
   Printer,
   Redo2,
   Search,
-  Share,
   SlidersHorizontal,
   Trash2,
   Undo2,
@@ -42,10 +40,8 @@ interface TopBarProps {
   onToggleViewMode: () => void;
   onToggleCollapseAll: () => void;
   onToggleFind: () => void;
-  onOpenShare: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onOpenHistory: () => void;
   onUpdateDisplay: (patch: Partial<DisplaySettings>) => void;
   onUpdateFeatures: (patch: Partial<FeatureSwitches>) => void;
   onSaveAsTemplate: () => void;
@@ -80,10 +76,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleViewMode,
   onToggleCollapseAll,
   onToggleFind,
-  onOpenShare,
   onUndo,
   onRedo,
-  onOpenHistory,
   onUpdateDisplay,
   onUpdateFeatures,
   onSaveAsTemplate,
@@ -152,7 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <div className="topbar-right">
         <span className="save-status" data-testid="save-status">已保存</span>
-        <span className="avatar-dot with-badge" title="本地笔记">枝</span>
+        <span className="avatar-dot" title="本地笔记">枝</span>
 
         <button
           type="button"
@@ -203,12 +197,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="icon-btn"
-          title="分享与导出"
-          aria-label="分享与协作"
-          data-testid="open-share-btn"
-          onClick={onOpenShare}
+          title="云同步 (WebDAV)"
+          aria-label="云同步 (WebDAV)"
+          data-testid="open-sync-btn"
+          onClick={onOpenSync}
         >
-          <Share size={17} strokeWidth={1.65} />
+          <Cloud size={17} strokeWidth={1.65} />
         </button>
 
         <button
@@ -255,17 +249,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span>重做</span>
               <span className="menu-shortcut">⇧ + ⌘ + Z</span>
             </button>
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => { onOpenHistory(); closeAll(); }}
-            >
-              <History size={15} strokeWidth={1.65} />
-              <span>历史版本</span>
-            </button>
-
-            <div className="menu-divider" />
-
             <button
               type="button"
               className="menu-item"
@@ -317,15 +300,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               <Download size={15} strokeWidth={1.65} />
               <span>导出 / 下载</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              data-testid="menu-webdav-sync"
-              onClick={() => { onOpenSync(); closeAll(); }}
-            >
-              <Cloud size={15} strokeWidth={1.65} />
-              <span>云同步 (WebDAV)</span>
             </button>
             <button
               type="button"
@@ -512,7 +486,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ['showHoverToolbar', '悬浮菜单'],
                 ['showSlashMenu', '快速菜单 (/)'],
                 ['markdownShortcuts', 'Markdown 语法'],
-                ['spellCheck', '拼写检查'],
               ] as const).map(([key, label]) => (
                 <button
                   key={key}

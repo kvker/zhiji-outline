@@ -740,7 +740,6 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
               node={node}
               renderEpoch={renderEpoch}
               findQuery={findQuery}
-              spellCheck={features.spellCheck}
               placeholder={depth === 0 && rootNodes.length === 1 ? '输入主题内容，按 Enter 新建、Tab 缩进、/ 快速菜单...' : ''}
               registerRef={(el) => {
                 if (el) editorRefs.current.set(node.id, el);
@@ -1685,7 +1684,6 @@ interface EditableNodeTextProps {
   node: OutlineNode;
   renderEpoch: number;
   findQuery: string;
-  spellCheck: boolean;
   placeholder: string;
   registerRef: (el: HTMLDivElement | null) => void;
   onFocus: () => void;
@@ -1700,7 +1698,6 @@ const EditableNodeText: React.FC<EditableNodeTextProps> = ({
   node,
   renderEpoch,
   findQuery,
-  spellCheck,
   placeholder,
   registerRef,
   onFocus,
@@ -1744,7 +1741,7 @@ const EditableNodeText: React.FC<EditableNodeTextProps> = ({
       className={`node-editor ${headingCls}`}
       contentEditable
       suppressContentEditableWarning
-      spellCheck={spellCheck}
+      spellCheck={false}
       data-placeholder={placeholder}
       data-testid="node-editor"
       onFocus={onFocus}

@@ -293,7 +293,6 @@ export function createSeedState(): AppState {
       showHoverToolbar: true,
       showSlashMenu: true,
       markdownShortcuts: true,
-      spellCheck: false,
     },
   };
 }
