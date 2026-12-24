@@ -15,7 +15,7 @@ import type {
   OutlineNode,
   TemplateItem,
 } from './types';
-import { createDailyDoc, createSeedState, formatDateKey } from './data/seed';
+import { createSeedState } from './data/seed';
 import {
   DEFAULT_MINDMAP_STRUCTURE,
   resolveMindmapStructure,
@@ -284,10 +284,25 @@ export const App: React.FC = () => {
     };
   }, [hydrated, syncConfig]);
 
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   // Apply Display Settings (Theme, Font Family, Font Size, Relaxed Spacing) to DOM
   useEffect(() => {
     const { theme, fontFamily, fontSize, relaxedSpacing } = state.display;
-    document.body.classList.toggle('dark-theme', theme === 'dark');
+    const effectiveTheme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
+    document.body.classList.toggle('dark-theme', effectiveTheme === 'dark');
 
     const root = document.documentElement;
     const fontMap = {
@@ -300,12 +315,12 @@ export const App: React.FC = () => {
     root.style.setProperty('--doc-font-size', sizeMap[fontSize]);
     root.style.setProperty('--doc-line-height', relaxedSpacing ? '1.9' : '1.65');
     root.style.setProperty('--node-gap', relaxedSpacing ? '6px' : '3px');
-  }, [state.display]);
+  }, [state.display, systemDark]);
 
   const activeDoc = useMemo(() => {
     return (
       state.docs.find((d) => d.id === state.activeDocId && !d.trashed) ||
-      state.docs.find((d) => !d.trashed && !d.isDaily) ||
+      state.docs.find((d) => !d.trashed) ||
       state.docs[0]
     );
   }, [state.docs, state.activeDocId]);
@@ -326,7 +341,6 @@ export const App: React.FC = () => {
     }
   }, [activeAttachmentId, activeDoc.attachments]);
 
-  const dailyDocs = useMemo(() => state.docs.filter((d) => d.isDaily), [state.docs]);
   const drilledPath = useMemo(() => {
     if (!drilledId) return [];
     return getNodePath(activeDoc.nodes, drilledId) || [];
@@ -617,27 +631,6 @@ export const App: React.FC = () => {
     [mutateActiveDoc, showToast]
   );
 
-  // Open or create daily note by YYYY-MM-DD
-  const openDailyDate = useCallback((dateKey: string) => {
-    setDrilledId(null);
-    setActiveAttachmentId(null);
-    setState((prev) => {
-      const existing = prev.docs.find((d) => d.isDaily && d.dailyDate === dateKey);
-      if (existing) {
-        return { ...prev, activeDocId: existing.id, sidebarFilter: 'daily', viewMode: 'outline' };
-      }
-      const created = createDailyDoc(dateKey);
-      return {
-        ...prev,
-        docs: [...prev.docs, created],
-        activeDocId: created.id,
-        sidebarFilter: 'daily',
-        viewMode: 'outline',
-      };
-    });
-    setRenderEpoch((e) => e + 1);
-  }, []);
-
   // Outliner editing operations
   const handleEnterSplit = useCallback(
     (nodeId: string, beforeHtml: string, afterHtml: string, atStart: boolean) => {
@@ -829,10 +822,9 @@ export const App: React.FC = () => {
         onSelectDoc={(id) => {
           setDrilledId(null);
           setActiveAttachmentId(null);
-          setState((s) => ({ ...s, activeDocId: id, sidebarFilter: s.sidebarFilter === 'daily' ? 'all' : s.sidebarFilter }));
+          setState((s) => ({ ...s, activeDocId: id }));
           setRenderEpoch((e) => e + 1);
         }}
-        onOpenDaily={() => openDailyDate(formatDateKey(new Date()))}
         onNewDoc={(folderId = null) => {
           const fresh: DocItem = {
             id: uid('doc'),
@@ -932,12 +924,6 @@ export const App: React.FC = () => {
             docs: s.docs.map((d) => (d.id === docId ? { ...d, title: newTitle, updatedAt: Date.now() } : d)),
           }))
         }
-        onToggleStar={(docId) =>
-          setState((s) => ({
-            ...s,
-            docs: s.docs.map((d) => (d.id === docId ? { ...d, starred: !d.starred } : d)),
-          }))
-        }
         onDuplicateDoc={(docId) => {
           const src = state.docs.find((d) => d.id === docId);
           if (!src) return;
@@ -958,7 +944,7 @@ export const App: React.FC = () => {
         onTrashDoc={(docId) => {
           setState((s) => {
             const nextDocs = s.docs.map((d) => (d.id === docId ? { ...d, trashed: true } : d));
-            const fallback = nextDocs.find((d) => !d.trashed && !d.isDaily) || nextDocs[0];
+            const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
             return {
               ...s,
               docs: nextDocs,
@@ -979,11 +965,8 @@ export const App: React.FC = () => {
           showToast('已彻底删除');
         }}
         onOpenGlobalSearch={() => setModal('search')}
-        onToggleTheme={() =>
-          setState((s) => ({
-            ...s,
-            display: { ...s.display, theme: s.display.theme === 'light' ? 'dark' : 'light' },
-          }))
+        onSetTheme={(theme) =>
+          setState((s) => ({ ...s, display: { ...s.display, theme } }))
         }
       />
 
@@ -1037,7 +1020,7 @@ export const App: React.FC = () => {
           onTrashDoc={() => {
             setState((s) => {
               const nextDocs = s.docs.map((d) => (d.id === activeDoc.id ? { ...d, trashed: true } : d));
-              const fallback = nextDocs.find((d) => !d.trashed && !d.isDaily) || nextDocs[0];
+              const fallback = nextDocs.find((d) => !d.trashed) || nextDocs[0];
               return { ...s, docs: nextDocs, activeDocId: fallback ? fallback.id : s.activeDocId };
             });
             showToast('文档已移入回收站');
@@ -1115,7 +1098,6 @@ export const App: React.FC = () => {
               <div className={`editor-pane ${state.display.paperMode ? '' : 'flat-bg'}`}>
                 <OutlineEditor
                   doc={activeDoc}
-                  dailyDocs={dailyDocs}
                   drilledId={drilledId}
                   activeAttachmentId={activeAttachmentId}
                   display={state.display}
@@ -1135,11 +1117,6 @@ export const App: React.FC = () => {
                     setActiveAttachmentId((curr) => (curr === attId ? null : attId))
                   }
                   onTriggerUploadMd={() => mdUploadInputRef.current?.click()}
-                  onSelectDailyDate={openDailyDate}
-                  onExportDay={() => {
-                    triggerDownload(`${activeDoc.title}.md`, nodesToMarkdown(activeDoc.nodes, activeDoc.title), 'text/markdown;charset=utf-8');
-                    showToast('已导出当日 Markdown');
-                  }}
                   onUpdateNodeHtml={(nodeId, html, recordUndo = false) =>
                     mutateActiveDoc(
                       (d) => ({

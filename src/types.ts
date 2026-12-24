@@ -110,9 +110,6 @@ export interface DocItem {
   id: string;
   title: string;
   folderId: string | null;
-  isDaily?: boolean;
-  dailyDate?: string;
-  starred?: boolean;
   trashed?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -155,7 +152,7 @@ export interface TemplateItem {
 }
 
 export interface DisplaySettings {
-  theme: 'light' | 'dark';
+  theme: 'system' | 'light' | 'dark';
   fontFamily: 'system' | 'serif' | 'mono';
   fontSize: 'sm' | 'md' | 'lg' | 'xl';
   relaxedSpacing: boolean;
@@ -172,7 +169,7 @@ export interface FeatureSwitches {
   markdownShortcuts: boolean;
 }
 
-export type SidebarFilter = 'all' | 'recent' | 'quick' | 'trash' | 'daily';
+export type SidebarFilter = 'all' | 'trash';
 
 export interface AppState {
   docs: DocItem[];

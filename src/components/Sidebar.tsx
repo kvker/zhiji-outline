@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  Clock,
   FilePlus,
   FileText,
   FileUp,
@@ -11,6 +10,7 @@ import {
   FolderOpen,
   FolderPlus,
   LayoutGrid,
+  Monitor,
   Moon,
   MoreHorizontal,
   PanelLeftClose,
@@ -18,10 +18,8 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Star,
   Sun,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import type { DocItem, FolderItem, SidebarFilter } from '../types';
 
@@ -32,10 +30,9 @@ interface SidebarProps {
   folders: FolderItem[];
   activeDocId: string;
   filter: SidebarFilter;
-  theme: 'light' | 'dark';
+  theme: 'system' | 'light' | 'dark';
   onSelectFilter: (f: SidebarFilter) => void;
   onSelectDoc: (id: string) => void;
-  onOpenDaily: () => void;
   onNewDoc: (folderId?: string | null) => void;
   onCreateFolder: (parentId?: string | null) => string; // returns newly created folder ID for inline rename!
   onRenameFolder: (folderId: string, name: string) => void;
@@ -43,7 +40,6 @@ interface SidebarProps {
   onToggleFolder: (folderId: string) => void;
   onMoveDocToFolder: (docId: string, folderId: string | null) => void;
   onRenameDoc: (docId: string, newTitle: string) => void;
-  onToggleStar: (docId: string) => void;
   onDuplicateDoc: (docId: string) => void;
   onTrashDoc: (docId: string) => void;
   onRestoreDoc: (docId: string) => void;
@@ -51,7 +47,7 @@ interface SidebarProps {
   onOpenImportFile: (format: 'md' | 'opml' | 'txt', folderId: string | null) => void;
   onOpenTemplateGallery: (folderId: string | null) => void;
   onOpenGlobalSearch: () => void;
-  onToggleTheme: () => void;
+  onSetTheme: (theme: 'system' | 'light' | 'dark') => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -64,7 +60,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   theme,
   onSelectFilter,
   onSelectDoc,
-  onOpenDaily,
   onNewDoc,
   onCreateFolder,
   onRenameFolder,
@@ -72,7 +67,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleFolder,
   onMoveDocToFolder,
   onRenameDoc,
-  onToggleStar,
   onDuplicateDoc,
   onTrashDoc,
   onRestoreDoc,
@@ -80,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenImportFile,
   onOpenTemplateGallery,
   onOpenGlobalSearch,
-  onToggleTheme,
+  onSetTheme,
 }) => {
   // '+' creation popover
   const [createMenu, setCreateMenu] = useState<{
@@ -89,6 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     y: number;
   } | null>(null);
   const [importSubOpen, setImportSubOpen] = useState(false);
+  const [themeMenu, setThemeMenu] = useState<{ x: number; y: number } | null>(null);
 
   // Doc & Folder context menus
   const [menuDoc, setMenuDoc] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -107,12 +102,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [allExpanded, setAllExpanded] = useState(true);
 
-  const todayNum = new Date().getDate();
-  const activeRegularDocs = docs.filter((d) => !d.isDaily && !d.trashed);
+  const activeRegularDocs = docs.filter((d) => !d.trashed);
   const trashedDocs = docs.filter((d) => d.trashed);
   const rootDocs = activeRegularDocs.filter((d) => !d.folderId);
-  const recentDocs = [...activeRegularDocs].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8);
-  const quickDocs = activeRegularDocs.filter((d) => d.starred);
 
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
@@ -122,6 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         setMenuDoc(null);
         setMoveSubOpen(false);
         setMenuFolder(null);
+        setThemeMenu(null);
       }
     };
     window.addEventListener('keydown', onEsc);
@@ -210,9 +203,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="item-label" title={doc.title || '无标题文档'}>
             {doc.title || '无标题文档'}
           </span>
-        )}
-        {doc.starred && !isRenaming && (
-          <Star size={12} fill="#f5a623" color="#f5a623" style={{ flexShrink: 0 }} />
         )}
         {!isRenaming && (
           <span className="item-actions">
@@ -405,40 +395,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <nav className="sidebar-nav">
-        <button
-          type="button"
-          className={`sidebar-item ${filter === 'daily' ? 'active' : ''}`}
-          onClick={onOpenDaily}
-        >
-          <span className="daily-cal-icon">{todayNum}</span>
-          <span className="item-label">今日速记</span>
-        </button>
-
-        <div className="sidebar-section-label">
-          <span>我的文档</span>
-        </div>
-
-        <button
-          type="button"
-          className={`sidebar-item ${filter === 'recent' ? 'active' : ''}`}
-          onClick={() => onSelectFilter('recent')}
-        >
-          <Clock size={16} strokeWidth={1.65} style={{ opacity: 0.78 }} />
-          <span className="item-label">最近编辑</span>
-        </button>
-
-        <button
-          type="button"
-          className={`sidebar-item ${filter === 'quick' ? 'active' : ''}`}
-          onClick={() => onSelectFilter('quick')}
-        >
-          <Zap size={16} strokeWidth={1.65} style={{ opacity: 0.78 }} />
-          <span className="item-label">快速访问</span>
-          {quickDocs.length > 0 && (
-            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{quickDocs.length}</span>
-          )}
-        </button>
-
         {/* 全部文档 row with [ + ] and [ ⌄ ] */}
         <div
           className={`sidebar-item ${filter === 'all' ? 'active' : ''} ${createMenu?.folderId === null ? 'menu-open' : ''} ${dropFolderTarget === 'ROOT' ? 'folder-drop-over' : ''}`}
@@ -493,24 +449,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </div>
 
-        {filter === 'recent' && (
-          <div style={{ marginTop: 2 }}>
-            {recentDocs.map((d) => renderDocRow(d, 0))}
-          </div>
-        )}
-
-        {filter === 'quick' && (
-          <div style={{ marginTop: 2 }}>
-            {quickDocs.length > 0 ? (
-              quickDocs.map((d) => renderDocRow(d, 0))
-            ) : (
-              <div style={{ padding: '10px 26px', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                暂无星标文档
-              </div>
-            )}
-          </div>
-        )}
-
         {filter === 'trash' && (
           <div style={{ marginTop: 6 }}>
             <div style={{ padding: '4px 10px 6px', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -550,7 +488,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {(filter === 'all' || filter === 'daily') && allExpanded && (
+        {filter === 'all' && allExpanded && (
           <div style={{ marginTop: 2 }}>
             {rootDocs.map((d) => renderDocRow(d, 0))}
             {renderFolderTree(null, 0)}
@@ -569,14 +507,70 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
         <button
           type="button"
-          className="sidebar-footer-btn"
-          title={theme === 'light' ? '切换深色外观' : '切换浅色外观'}
-          onClick={onToggleTheme}
+          className={`sidebar-footer-btn ${themeMenu ? 'active' : ''}`}
+          title="外观主题"
+          aria-label="外观主题"
+          data-testid="theme-menu-btn"
+          onClick={(e) => {
+            if (themeMenu) {
+              setThemeMenu(null);
+              return;
+            }
+            const r = e.currentTarget.getBoundingClientRect();
+            setCreateMenu(null);
+            setMenuDoc(null);
+            setMenuFolder(null);
+            setThemeMenu({
+              x: Math.max(8, r.left),
+              y: Math.max(8, r.top - 116),
+            });
+          }}
         >
-          {theme === 'light' ? <Moon size={15} strokeWidth={1.65} /> : <Sun size={15} strokeWidth={1.65} />}
-          <span>{theme === 'light' ? '深色' : '浅色'}</span>
+          {theme === 'system' ? (
+            <Monitor size={15} strokeWidth={1.65} />
+          ) : theme === 'light' ? (
+            <Sun size={15} strokeWidth={1.65} />
+          ) : (
+            <Moon size={15} strokeWidth={1.65} />
+          )}
+          <span>{theme === 'system' ? '跟随系统' : theme === 'light' ? '浅色' : '深色'}</span>
         </button>
       </div>
+
+      {themeMenu && (
+        <>
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 75 }}
+            onClick={() => setThemeMenu(null)}
+          />
+          <div
+            className="menu-popover"
+            data-testid="theme-menu"
+            style={{ left: themeMenu.x, top: themeMenu.y, minWidth: 150 }}
+          >
+            {([
+              ['system', '跟随系统', Monitor],
+              ['light', '浅色', Sun],
+              ['dark', '深色', Moon],
+            ] as const).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                className="menu-item"
+                data-testid={`theme-option-${key}`}
+                style={theme === key ? { color: 'var(--accent)', fontWeight: 600 } : undefined}
+                onClick={() => {
+                  onSetTheme(key);
+                  setThemeMenu(null);
+                }}
+              >
+                <Icon size={15} strokeWidth={1.65} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* '+' Creation Dropdown */}
       {createMenu && (
@@ -794,18 +788,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <Pencil size={14} />
               <span>重命名</span>
-            </button>
-            <button
-              type="button"
-              className="menu-item"
-              onMouseEnter={() => setMoveSubOpen(false)}
-              onClick={() => {
-                onToggleStar(menuDoc.id);
-                setMenuDoc(null);
-              }}
-            >
-              <Star size={14} />
-              <span>{docs.find((d) => d.id === menuDoc.id)?.starred ? '取消快速访问' : '加入快速访问'}</span>
             </button>
             <button
               type="button"

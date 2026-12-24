@@ -6,16 +6,28 @@ const STORAGE_KEY = 'cailian_note_data';
 
 function mergeWithSeed(saved: AppState): AppState {
   const seed = createSeedState();
+  // 今日速记功能已移除：过滤掉旧版本留下的速记文档
+  const docs = (Array.isArray(saved.docs) ? saved.docs : []).filter(
+    (d) => !(d as { isDaily?: boolean }).isDaily
+  );
+  const savedTheme = saved.display?.theme;
   return {
     ...seed,
     ...saved,
+    docs: docs.length > 0 ? docs : seed.docs,
     folders: Array.isArray(saved.folders)
       ? saved.folders.map((f) => ({ parentId: null, ...f }))
       : seed.folders,
     customTemplates: Array.isArray(saved.customTemplates) ? saved.customTemplates : [],
     historyStructures: Array.isArray(saved.historyStructures) ? saved.historyStructures : [],
     historyThemes: Array.isArray(saved.historyThemes) ? saved.historyThemes : [],
-    display: { ...seed.display, ...(saved.display || {}) },
+    sidebarFilter: saved.sidebarFilter === 'trash' ? 'trash' : 'all',
+    display: {
+      ...seed.display,
+      ...(saved.display || {}),
+      // 旧版只有浅色/深色：默认的浅色迁移为新的「系统」默认
+      theme: savedTheme === 'dark' ? 'dark' : 'system',
+    },
     features: { ...seed.features, ...(saved.features || {}) },
   };
 }

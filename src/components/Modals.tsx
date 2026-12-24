@@ -294,7 +294,7 @@ export const GlobalSearchModal: React.FC<{
     for (const d of docs) {
       if (d.trashed) continue;
       if (!q || d.title.toLowerCase().includes(q)) {
-        list.push({ key: `d_${d.id}`, docId: d.id, docTitle: d.title || '无标题文档', snippet: d.isDaily ? '今日速记' : '文档标题', kind: 'doc' });
+        list.push({ key: `d_${d.id}`, docId: d.id, docTitle: d.title || '无标题文档', snippet: '文档标题', kind: 'doc' });
       }
       if (!q) continue;
       const walk = (nodes: OutlineNode[]) => {

@@ -64,12 +64,10 @@ import {
 } from '../utils/clipboardPaste';
 import { FloatingFormatBar, type FloatToolbarState } from './FloatingFormatBar';
 import { TopicActionMenu } from './TopicActionMenu';
-import { DailyNotesHeader } from './DailyNotesHeader';
 import { createDefaultTable, InlineTableEditor } from './InlineTableEditor';
 
 interface OutlineEditorProps {
   doc: DocItem;
-  dailyDocs: DocItem[];
   drilledId: string | null;
   activeAttachmentId: string | null;
   display: DisplaySettings;
@@ -87,8 +85,6 @@ interface OutlineEditorProps {
   onSelectDrill: (nodeId: string | null) => void;
   onOpenAttachment: (attId: string) => void;
   onTriggerUploadMd: () => void;
-  onSelectDailyDate: (dateKey: string) => void;
-  onExportDay: () => void;
   onUpdateNodeHtml: (nodeId: string, html: string, recordUndo?: boolean) => void;
   onPatchNode: (nodeId: string, patch: Partial<OutlineNode>, recordUndo?: boolean) => void;
   onEnterSplit: (nodeId: string, beforeHtml: string, afterHtml: string, atStart: boolean) => void;
@@ -131,7 +127,6 @@ interface SlashMenuState {
 
 export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   doc,
-  dailyDocs,
   drilledId,
   activeAttachmentId,
   display,
@@ -148,8 +143,6 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
   onSelectDrill,
   onOpenAttachment,
   onTriggerUploadMd,
-  onSelectDailyDate,
-  onExportDay,
   onUpdateNodeHtml,
   onPatchNode,
   onEnterSplit,
@@ -1277,13 +1270,6 @@ export const OutlineEditor: React.FC<OutlineEditorProps> = ({
               </div>
             )}
           </div>
-        ) : doc.isDaily && doc.dailyDate ? (
-          <DailyNotesHeader
-            dateKey={doc.dailyDate}
-            dailyDocs={dailyDocs}
-            onSelectDate={onSelectDailyDate}
-            onExportDay={onExportDay}
-          />
         ) : (
           <>
             <input

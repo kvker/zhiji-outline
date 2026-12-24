@@ -1,19 +1,5 @@
 import type { AppState, DocItem } from '../types';
 
-export function formatDateKey(date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function formatDailyTitle(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(y, (m || 1) - 1, d || 1);
-  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  return `${dt.getMonth() + 1} 月 ${dt.getDate()} 日，${weekdays[dt.getDay()]}`;
-}
-
 const SAMPLE_README_MD = `# 一次周末骑行
 
 周六早晨，从北门出发。沿湖骑到木栈道，回来时在湖边喝一杯咖啡。
@@ -37,49 +23,16 @@ const SAMPLE_README_MD = `# 一次周末骑行
 
 ## 回来以后
 
-挑一张最喜欢的照片，放进今日速记。写下这次最想再去的地方。
+挑一张最喜欢的照片，放进笔记。写下这次最想再去的地方。
 `;
-
-export function createDailyDoc(dateKey: string): DocItem {
-  const now = Date.now();
-  return {
-    id: `daily_${dateKey}`,
-    title: formatDailyTitle(dateKey),
-    folderId: null,
-    isDaily: true,
-    dailyDate: dateKey,
-    createdAt: now,
-    updatedAt: now,
-    attachments: [],
-    snapshots: [],
-    mindmapLayout: 'balanced',
-    mindmapTheme: 'classic',
-    nodes: [
-      {
-        id: `dn_${dateKey}_1`,
-        html: '',
-        note: '',
-        heading: 0,
-        collapsed: false,
-        checked: null,
-        icon: '',
-        images: [],
-        updatedAt: now,
-        children: [],
-      },
-    ],
-  };
-}
 
 export function createSeedState(): AppState {
   const now = Date.now();
-  const todayKey = formatDateKey(new Date());
 
   const guide: DocItem = {
     id: 'doc_guide',
     title: '从一行字开始',
     folderId: null,
-    starred: true,
     createdAt: now - 1000 * 60 * 60,
     updatedAt: now - 1000 * 60 * 10,
     mindmapLayout: 'balanced',
@@ -136,7 +89,6 @@ export function createSeedState(): AppState {
     id: 'doc_riding',
     title: '周末骑行计划',
     folderId: null,
-    starred: false,
     createdAt: now - 1000 * 60 * 60 * 24 * 3,
     updatedAt: now - 1000 * 60 * 45,
     mindmapLayout: 'balanced',
@@ -202,7 +154,6 @@ export function createSeedState(): AppState {
     id: 'doc_review',
     title: '产品体验验收清单',
     folderId: 'folder_work',
-    starred: false,
     createdAt: now - 1000 * 60 * 60 * 24 * 5,
     updatedAt: now - 1000 * 60 * 120,
     mindmapLayout: 'right',
@@ -232,43 +183,8 @@ export function createSeedState(): AppState {
     ],
   };
 
-  const todayDaily: DocItem = {
-    id: `daily_${todayKey}`,
-    title: formatDailyTitle(todayKey),
-    folderId: null,
-    isDaily: true,
-    dailyDate: todayKey,
-    createdAt: now - 1000 * 60 * 60 * 2,
-    updatedAt: now - 1000 * 60 * 5,
-    mindmapLayout: 'balanced',
-    mindmapTheme: 'classic',
-    attachments: [],
-    snapshots: [],
-    nodes: [
-      {
-        id: 'dn_today_1',
-        html: '今天的风景',
-        images: [
-          { id: 'img_d_1', src: './samples/0.jpg', name: '沿途风景 01.jpg', width: 260 },
-          { id: 'img_d_2', src: './samples/2.jpg', name: '沿途风景 02.jpg', width: 260 },
-        ],
-        note: '支持直接粘贴截图或拖入多张图片，按住右侧边缘可自由拉伸大小',
-        children: [
-          { id: 'dn_today_1_1', html: '今日速记可随时按日期翻页或打开日历定位', checked: true, children: [] },
-        ],
-      },
-      {
-        id: 'dn_today_2',
-        html: '待跟进事项',
-        children: [
-          { id: 'dn_today_2_1', html: '整理团队周报要点并一键导出为 Markdown', checked: false, children: [] },
-        ],
-      },
-    ],
-  };
-
   return {
-    docs: [guide, docRide, docReview, todayDaily],
+    docs: [guide, docRide, docReview],
     folders: [
       { id: 'folder_work', name: '工作与复盘', parentId: null, collapsed: false },
     ],
@@ -279,7 +195,7 @@ export function createSeedState(): AppState {
     sidebarOpen: true,
     tocPinned: false,
     display: {
-      theme: 'light',
+      theme: 'system',
       fontFamily: 'system',
       fontSize: 'md',
       relaxedSpacing: false,

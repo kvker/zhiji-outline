@@ -340,29 +340,6 @@ button {
   opacity: 1;
 }
 
-.daily-cal-icon {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: var(--text-strong);
-  color: var(--bg-surface);
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.sidebar-section-label {
-  padding: 14px 10px 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .sidebar-doc-indent {
   padding-left: 26px;
 }
@@ -716,46 +693,6 @@ button {
   font-weight: 600;
   color: var(--text-strong);
   line-height: 1.4;
-}
-
-/* Daily Notes Toolbar (exact screenshot 6) */
-.daily-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 24px;
-  position: relative;
-}
-.daily-btn-group {
-  display: inline-flex;
-  align-items: center;
-  background: var(--bg-muted);
-  border-radius: 7px;
-  overflow: hidden;
-  height: 30px;
-}
-.daily-btn {
-  height: 30px;
-  padding: 0 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.daily-btn:hover {
-  background: var(--bg-sidebar-active);
-  color: var(--text-strong);
-}
-.daily-btn.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.daily-btn-sep {
-  width: 1px;
-  height: 15px;
-  background: var(--border-medium);
 }
 
 /* ================= OUTLINER NODES ================= */
@@ -2346,7 +2283,7 @@ body.dark-theme .cloze-mask.cloze-revealed,
 }
 
 @media print {
-  .sidebar, .topbar, .toc-host, .file-preview, .split-resizer, .find-bar, .doc-attachments-row, .daily-toolbar {
+  .sidebar, .topbar, .toc-host, .file-preview, .split-resizer, .find-bar, .doc-attachments-row {
     display: none !important;
   }
   html, body, #root, .app-shell, .main-column, .workspace-body, .editor-pane, .outline-scroll {

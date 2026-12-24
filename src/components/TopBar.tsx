@@ -119,7 +119,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="breadcrumb-btn"
             onClick={() => onSelectDrill(null)}
           >
-            {doc.isDaily ? '今日速记' : '我的文档'}
+            全部文档
           </button>
           <span>/</span>
           <button
@@ -146,7 +146,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <div className="topbar-right">
         <span className="save-status" data-testid="save-status">已保存</span>
-        <span className="avatar-dot" title="本地笔记">枝</span>
 
         <button
           type="button"
@@ -343,19 +342,15 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="menu-shortcut">⌘ + /</span>
             </button>
 
-            {!doc.isDaily && (
-              <>
-                <div className="menu-divider" />
-                <button
-                  type="button"
-                  className="menu-item danger"
-                  onClick={() => { onTrashDoc(); closeAll(); }}
-                >
-                  <Trash2 size={15} strokeWidth={1.65} />
-                  <span>删除</span>
-                </button>
-              </>
-            )}
+            <div className="menu-divider" />
+            <button
+              type="button"
+              className="menu-item danger"
+              onClick={() => { onTrashDoc(); closeAll(); }}
+            >
+              <Trash2 size={15} strokeWidth={1.65} />
+              <span>删除</span>
+            </button>
 
             <div className="menu-divider" />
             <div className="menu-footer-meta">
@@ -375,16 +370,14 @@ export const TopBar: React.FC<TopBarProps> = ({
               <div className="setting-row">
                 <span>外观主题</span>
                 <div className="seg-pills">
-                  <button
-                    type="button"
-                    className={`seg-pill ${display.theme === 'light' ? 'active' : ''}`}
-                    onClick={() => onUpdateDisplay({ theme: 'light' })}
-                  >浅色</button>
-                  <button
-                    type="button"
-                    className={`seg-pill ${display.theme === 'dark' ? 'active' : ''}`}
-                    onClick={() => onUpdateDisplay({ theme: 'dark' })}
-                  >深色</button>
+                  {([['system', '系统'], ['light', '浅色'], ['dark', '深色']] as const).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`seg-pill ${display.theme === k ? 'active' : ''}`}
+                      onClick={() => onUpdateDisplay({ theme: k })}
+                    >{lbl}</button>
+                  ))}
                 </div>
               </div>
 
