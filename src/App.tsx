@@ -70,7 +70,7 @@ import { MindmapView } from './components/MindmapView';
 import { ImageLightbox } from './components/ImageLightbox';
 import { TemplateGalleryModal } from './components/TemplateGalleryModal';
 import { WebDAVModal } from './components/WebDAVModal';
-import { loadSyncConfig, syncNow, type WebDAVConfig } from './webdavSync';
+import { loadSyncConfig, markPendingLocal, syncNow, type WebDAVConfig } from './webdavSync';
 import {
   ExportImportModal,
   GlobalSearchModal,
@@ -169,12 +169,15 @@ export const App: React.FC = () => {
     setDrilledId(null);
     setActiveAttachmentId(null);
     setState(remote);
+    // 云端数据到达后立刻写入 IndexedDB（离线时也能马上读到最新内容）
+    void saveAppState(remote);
     setRenderEpoch((e) => e + 1);
   }, []);
 
   const runSync = useCallback(async () => {
     const cfg = syncConfigRef.current;
     if (!cfg?.autoSync || !cfg.url) return;
+    if (navigator.onLine === false) return;
     if (syncBusyRef.current) {
       syncPendingRef.current = true;
       return;
@@ -184,7 +187,7 @@ export const App: React.FC = () => {
       const result = await syncNow(cfg, stateRef.current, 'both');
       if (result.kind === 'pulled' && result.state) {
         applyRemoteState(result.state);
-        showToast('已从云端同步最新内容');
+        showToast('云端已更新，已同步到本地');
       } else if (result.kind === 'conflict') {
         if (Date.now() - lastConflictToastRef.current > 60000) {
           lastConflictToastRef.current = Date.now();
@@ -225,6 +228,8 @@ export const App: React.FC = () => {
       if (hashDocId && loaded.docs.some((d) => d.id === hashDocId && !d.trashed)) {
         loaded.activeDocId = hashDocId;
       }
+      // 手机窄屏默认收起侧栏，避免打开页面就被侧栏遮住
+      if (window.innerWidth <= 820) loaded.sidebarOpen = false;
       setState(loaded);
       setHydrated(true);
       setRenderEpoch((e) => e + 1);
@@ -246,11 +251,16 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [state, hydrated]);
 
-  // Push local changes to WebDAV (debounced) when auto sync is enabled
+  // Push local changes to WebDAV (debounced) when auto sync is enabled.
+  // Offline: IndexedDB is authoritative; mark pending and push on reconnect.
   useEffect(() => {
     if (!hydrated || !syncConfig?.autoSync) return;
     if (suppressNextSyncRef.current) {
       suppressNextSyncRef.current = false;
+      return;
+    }
+    if (navigator.onLine === false) {
+      void markPendingLocal();
       return;
     }
     const t = window.setTimeout(() => {

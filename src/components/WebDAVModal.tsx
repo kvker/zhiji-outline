@@ -219,7 +219,7 @@ export const WebDAVModal: React.FC<{
         <div className="modal-body">
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: 14 }}>
             本地数据仍保存在浏览器 IndexedDB；配置 WebDAV 后，会自动把整份笔记同步到你的 WebDAV 目录（默认
-            <code style={{ margin: '0 3px' }}>caihe/note-data.json</code>）。
+            <code style={{ margin: '0 3px' }}>caihe/note-data.json</code>）。在线时以云端为准（云端更新会自动覆盖本地）；离线时以本地 IndexedDB 为准，恢复联网后自动推到云端。
           </div>
 
           {!loaded ? (
@@ -406,7 +406,10 @@ export const WebDAVModal: React.FC<{
               </div>
 
               <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
-                <span>上次同步：{formatTime(meta?.lastSyncedAt || null)}</span>
+                <span>
+                  上次同步：{formatTime(meta?.lastSyncedAt || null)}
+                  {meta?.pendingLocal ? ' · 有离线修改待上传' : ''}
+                </span>
                 {meta?.deviceId && <span title={meta.deviceId}>设备：{meta.deviceId.slice(0, 8)}</span>}
               </div>
             </>

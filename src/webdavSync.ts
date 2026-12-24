@@ -14,6 +14,8 @@ export interface SyncMeta {
   lastSyncedHash: string | null;
   lastRemoteEtag: string | null;
   lastSyncedAt: number | null;
+  /** 离线期间有本地修改，恢复联网后优先把本地推到云端 */
+  pendingLocal?: boolean;
 }
 
 export interface RemoteEnvelope {
@@ -100,9 +102,21 @@ export async function loadSyncMeta(): Promise<SyncMeta> {
     lastSyncedHash: null,
     lastRemoteEtag: null,
     lastSyncedAt: null,
+    pendingLocal: false,
   };
   await set(META_KEY, meta, store);
   return meta;
+}
+
+export async function markPendingLocal(): Promise<void> {
+  try {
+    const meta = await loadSyncMeta();
+    if (meta.pendingLocal) return;
+    meta.pendingLocal = true;
+    await set(META_KEY, meta, store);
+  } catch {
+    // best effort; local state remains in IndexedDB
+  }
 }
 
 function makeDeviceId(): string {
@@ -372,6 +386,7 @@ export async function syncNow(
     meta.lastSyncedHash = remote.hash;
     meta.lastRemoteEtag = remote.etag;
     meta.lastSyncedAt = Date.now();
+    meta.pendingLocal = false;
     await set(META_KEY, meta, store);
     return {
       kind: 'pulled',
@@ -393,6 +408,7 @@ export async function syncNow(
     meta.lastSyncedHash = written.hash;
     meta.lastRemoteEtag = written.etag;
     meta.lastSyncedAt = Date.now();
+    meta.pendingLocal = false;
     await set(META_KEY, meta, store);
     return {
       kind: 'pushed',
@@ -411,6 +427,7 @@ export async function syncNow(
     meta.lastSyncedHash = written.hash;
     meta.lastRemoteEtag = written.etag;
     meta.lastSyncedAt = Date.now();
+    meta.pendingLocal = false;
     await set(META_KEY, meta, store);
     return {
       kind: 'created',
@@ -425,6 +442,7 @@ export async function syncNow(
     meta.lastSyncedHash = remoteHash;
     meta.lastRemoteEtag = remote.etag;
     meta.lastSyncedAt = Date.now();
+    meta.pendingLocal = false;
     await set(META_KEY, meta, store);
     return {
       kind: 'noop',
@@ -437,28 +455,39 @@ export async function syncNow(
   const baseline = meta.lastSyncedHash;
   const localDirty = baseline !== localHash;
   const remoteChanged = baseline !== remoteHash;
+  // 离线期间本地改过（pendingLocal）：恢复联网后本地为准，直接推到云端
+  const preferLocal = Boolean(meta.pendingLocal);
 
-  if (!localDirty) {
+  const pullRemote = async (): Promise<SyncResult> => {
+    if (localDirty) await saveLocalBackup('pull-overwrite-local', state);
     meta.lastSyncedHash = remoteHash;
     meta.lastRemoteEtag = remote.etag;
     meta.lastSyncedAt = Date.now();
+    meta.pendingLocal = false;
     await set(META_KEY, meta, store);
     return {
       kind: 'pulled',
-      message: '已拉取云端最新数据',
+      message: '云端已更新，已覆盖本地',
       state: remote.envelope!.state,
       hash: remoteHash,
       etag: remote.etag,
     };
+  };
+
+  // 在线状态：云端是权威，远端有变化就立刻覆盖本地（无需手动冲突选择）
+  if (remoteChanged && !preferLocal) {
+    return pullRemote();
   }
 
-  if (!remoteChanged) {
+  // 本地有改动且（远端未变 或 离线后恢复联网本地为准）→ 推到云端
+  if (localDirty || preferLocal) {
     const envelope = buildEnvelope(state, (remote.envelope?.rev || 0) + 1, meta.deviceId);
     try {
-      const written = await putRemote(cfg, envelope, { etag: remote.etag });
+      const written = await putRemote(cfg, envelope, { etag: preferLocal ? null : remote.etag });
       meta.lastSyncedHash = written.hash;
       meta.lastRemoteEtag = written.etag;
       meta.lastSyncedAt = Date.now();
+      meta.pendingLocal = false;
       await set(META_KEY, meta, store);
       return {
         kind: 'pushed',
@@ -468,27 +497,48 @@ export async function syncNow(
       };
     } catch (err) {
       if (err instanceof SyncError && err.code === 'precondition') {
-        // Someone uploaded between our GET and PUT; report conflict instead of retrying blindly
+        // 其他设备刚好写入：重新读取后再按策略处理
         const latest = await getRemote(cfg);
-        return {
-          kind: 'conflict',
-          message: '上传时发现云端已被其他设备更新',
-          remoteHash: latest.hash || remoteHash,
-          remoteEtag: latest.etag,
-          remoteUpdatedAt: latest.envelope?.updatedAt || remote.envelope!.updatedAt,
-          localHash,
-        };
+        if (latest.exists && latest.envelope && latest.hash === localHash) {
+          meta.lastSyncedHash = latest.hash;
+          meta.lastRemoteEtag = latest.etag;
+          meta.lastSyncedAt = Date.now();
+          meta.pendingLocal = false;
+          await set(META_KEY, meta, store);
+          return { kind: 'noop', message: '已是最新（本地与云端一致）', hash: localHash, etag: latest.etag };
+        }
+        if (preferLocal && latest.exists && latest.envelope) {
+          const retryEnvelope = buildEnvelope(state, latest.envelope.rev + 1, meta.deviceId);
+          const written = await putRemote(cfg, retryEnvelope, {});
+          meta.lastSyncedHash = written.hash;
+          meta.lastRemoteEtag = written.etag;
+          meta.lastSyncedAt = Date.now();
+          meta.pendingLocal = false;
+          await set(META_KEY, meta, store);
+          return { kind: 'pushed', message: '已同步到云端', hash: written.hash, etag: written.etag };
+        }
+        if (latest.exists && latest.envelope) {
+          // 在线状态以云端为准，覆盖本地
+          if (localDirty) await saveLocalBackup('pull-overwrite-local', state);
+          const latestHash = latest.hash!;
+          meta.lastSyncedHash = latestHash;
+          meta.lastRemoteEtag = latest.etag;
+          meta.lastSyncedAt = Date.now();
+          meta.pendingLocal = false;
+          await set(META_KEY, meta, store);
+          return {
+            kind: 'pulled',
+            message: '云端已更新，已覆盖本地',
+            state: latest.envelope.state,
+            hash: latestHash,
+            etag: latest.etag,
+          };
+        }
       }
       throw err;
     }
   }
 
-  return {
-    kind: 'conflict',
-    message: '本地和云端都有修改',
-    remoteHash,
-    remoteEtag: remote.etag,
-    remoteUpdatedAt: remote.envelope!.updatedAt,
-    localHash,
-  };
+  // 本地与云端都没有相对基线变化，却彼此不同（例如初次连接已有远端文件）→ 以云端为准
+  return pullRemote();
 }

@@ -3285,3 +3285,47 @@ body.dark-theme .cloze-mask.cloze-revealed,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* ================= MOBILE / PWA SUPPORT ================= */
+@media (max-width: 820px) {
+  .sidebar {
+    z-index: 70;
+  }
+  .topbar {
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .topbar-right {
+    gap: 2px;
+  }
+  .save-status {
+    display: none;
+  }
+  .breadcrumb-btn {
+    max-width: 130px;
+  }
+  .mindmap-pill-btn {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+  .doc-title-input {
+    font-size: 22px;
+  }
+  .modal-card {
+    width: 94vw !important;
+    max-height: 88vh;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar [data-testid="toggle-collapse-all"] {
+    display: none;
+  }
+  .mindmap-pill-btn span {
+    display: none;
+  }
+  .doc-paper {
+    padding: 18px 14px 96px;
+  }
+}
