@@ -271,6 +271,8 @@ export function mergeStates(local: AppState, remote: AppState): AppState {
   for (const src of [local.docs, remote.docs]) {
     for (const doc of src || []) {
       if (deleted.has(doc.id)) continue;
+      // 已移除的「今日速记」旧数据不再合并回来
+      if ((doc as { isDaily?: boolean }).isDaily || doc.id.startsWith('daily_')) continue;
       const sig = quickHash(docBodyForCompare(doc));
       let sigMap = byId.get(doc.id);
       if (!sigMap) {
