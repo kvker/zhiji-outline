@@ -70,7 +70,7 @@ import { MindmapView } from './components/MindmapView';
 import { ImageLightbox } from './components/ImageLightbox';
 import { TemplateGalleryModal } from './components/TemplateGalleryModal';
 import { WebDAVModal } from './components/WebDAVModal';
-import { loadSyncConfig, markPendingLocal, syncNow, type WebDAVConfig } from './webdavSync';
+import { useWebDAVSync } from './sync/useWebDAVSync';
 import {
   ExportImportModal,
   GlobalSearchModal,
@@ -87,7 +87,6 @@ interface UndoEntry {
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => createSeedState());
   const [hydrated, setHydrated] = useState(false);
-  const [syncConfig, setSyncConfig] = useState<WebDAVConfig | null>(null);
 
   // Per-doc UI ephemeral state
   const [drilledId, setDrilledId] = useState<string | null>(null);
@@ -134,13 +133,6 @@ export const App: React.FC = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const syncConfigRef = useRef<WebDAVConfig | null>(syncConfig);
-  syncConfigRef.current = syncConfig;
-  const syncBusyRef = useRef(false);
-  const syncPendingRef = useRef(false);
-  const suppressNextSyncRef = useRef(false);
-  const lastConflictToastRef = useRef(0);
-  const lastSyncErrorToastRef = useRef(0);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const tocScrollLockUntil = useRef<number>(0);
   const toastTimerRef = useRef<number | null>(null);
@@ -151,21 +143,7 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
   }, []);
 
-  // Load WebDAV sync config
-  useEffect(() => {
-    let alive = true;
-    loadSyncConfig()
-      .then((cfg) => {
-        if (alive) setSyncConfig(cfg);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const applyRemoteState = useCallback((remote: AppState) => {
-    suppressNextSyncRef.current = true;
+  const applyStateFromSync = useCallback((remote: AppState) => {
     setDrilledId(null);
     setActiveAttachmentId(null);
     setState(remote);
@@ -174,46 +152,15 @@ export const App: React.FC = () => {
     setRenderEpoch((e) => e + 1);
   }, []);
 
-  const runSync = useCallback(async () => {
-    const cfg = syncConfigRef.current;
-    if (!cfg?.autoSync || !cfg.url) return;
-    if (navigator.onLine === false) return;
-    if (syncBusyRef.current) {
-      syncPendingRef.current = true;
-      return;
-    }
-    syncBusyRef.current = true;
-    try {
-      const result = await syncNow(cfg, stateRef.current, 'both');
-      if ((result.kind === 'pulled' || result.kind === 'merged') && result.state) {
-        applyRemoteState(result.state);
-        showToast(result.kind === 'merged' ? '已合并云端与本地数据' : '云端已更新，已同步到本地');
-      } else if (result.kind === 'conflict') {
-        if (Date.now() - lastConflictToastRef.current > 60000) {
-          lastConflictToastRef.current = Date.now();
-          showToast('云端和本地都有修改，请到「更多 → 云同步」处理冲突');
-        }
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (Date.now() - lastSyncErrorToastRef.current > 60000) {
-        lastSyncErrorToastRef.current = Date.now();
-        showToast(`云同步失败：${msg}`);
-      }
-    } finally {
-      syncBusyRef.current = false;
-      if (syncPendingRef.current) {
-        syncPendingRef.current = false;
-        if (syncConfigRef.current?.autoSync) {
-          window.setTimeout(() => {
-            void runSyncRef.current();
-          }, 1200);
-        }
-      }
-    }
-  }, [applyRemoteState, showToast]);
-  const runSyncRef = useRef(runSync);
-  runSyncRef.current = runSync;
+  const {
+    setSyncConfig,
+    applyRemoteState,
+  } = useWebDAVSync({
+    hydrated,
+    state,
+    onToast: showToast,
+    applyState: applyStateFromSync,
+  });
 
   // Load persisted state from IndexedDB on mount
   useEffect(() => {
@@ -248,49 +195,6 @@ export const App: React.FC = () => {
     }, 220);
     return () => window.clearTimeout(t);
   }, [state, hydrated]);
-
-  // Push local changes to WebDAV (debounced) when auto sync is enabled.
-  // Offline: IndexedDB is authoritative; mark pending and push on reconnect.
-  useEffect(() => {
-    if (!hydrated || !syncConfig?.autoSync) return;
-    if (suppressNextSyncRef.current) {
-      suppressNextSyncRef.current = false;
-      return;
-    }
-    if (navigator.onLine === false) {
-      void markPendingLocal();
-      return;
-    }
-    const t = window.setTimeout(() => {
-      void runSyncRef.current();
-    }, 2200);
-    return () => window.clearTimeout(t);
-  }, [state, hydrated, syncConfig]);
-
-  // Pull remote changes on start / focus / visibility / periodic poll
-  useEffect(() => {
-    if (!hydrated || !syncConfig?.autoSync) return;
-    const tick = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
-        void runSyncRef.current();
-      }
-    };
-    const first = window.setTimeout(tick, 1500);
-    const interval = window.setInterval(tick, 30000);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') tick();
-    };
-    window.addEventListener('focus', tick);
-    window.addEventListener('online', tick);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(interval);
-      window.removeEventListener('focus', tick);
-      window.removeEventListener('online', tick);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [hydrated, syncConfig]);
 
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia
