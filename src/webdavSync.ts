@@ -62,7 +62,7 @@ export function normalizeConfig(cfg: WebDAVConfig): WebDAVConfig {
     url: cfg.url.trim().replace(/\/+$/, '') + '/',
     username: cfg.username.trim(),
     password: cfg.password,
-    dir: cfg.dir.trim().replace(/^\/+|\/+$/g, '') || 'cailian',
+    dir: cfg.dir.trim().replace(/^\/+|\/+$/g, '') || 'caihe',
     autoSync: Boolean(cfg.autoSync),
   };
 }
@@ -251,7 +251,7 @@ async function getRemote(
   try {
     envelope = JSON.parse(raw) as RemoteEnvelope;
   } catch {
-    throw new SyncError('云端文件不是有效的 JSON，可能不是采莲的同步文件', 'parse');
+    throw new SyncError('云端文件不是有效的 JSON，可能不是采荷的同步文件', 'parse');
   }
   if (
     !envelope ||
@@ -310,9 +310,9 @@ export async function testWebDAVConnection(cfg: WebDAVConfig): Promise<string> {
     throw new SyncError('请填写以 http(s):// 开头的 WebDAV 地址', 'config');
   }
   await ensureDir(normalized);
-  const name = `_cailian_test_${Date.now()}.txt`;
+  const name = `_caihe_test_${Date.now()}.txt`;
   const url = fileUrl(normalized, name);
-  const content = `cailian webdav test ${Date.now()}`;
+  const content = `caihe webdav test ${Date.now()}`;
   try {
     const put = await request(normalized, url, {
       method: 'PUT',

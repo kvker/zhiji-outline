@@ -369,7 +369,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="sidebar-top">
         <div className="user-chip">
           <span className="avatar-dot">J</span>
-          <span>采莲 · 本地笔记</span>
+          <span>采荷 · 本地笔记</span>
         </div>
         <button
           type="button"

@@ -271,7 +271,7 @@ export const App: React.FC = () => {
       }
     };
     const first = window.setTimeout(tick, 1500);
-    const interval = window.setInterval(tick, 30000);
+    const interval = window.setInterval(tick, 10000);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') tick();
     };
@@ -314,12 +314,12 @@ export const App: React.FC = () => {
   }, [state.docs, state.activeDocId]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 采莲`;
+    document.title = `${activeDoc?.title || '无标题文档'} · 采荷`;
     setActiveTocNodeId(activeDoc?.nodes[0]?.id || null);
   }, [activeDoc?.id]);
 
   useEffect(() => {
-    document.title = `${activeDoc?.title || '无标题文档'} · 采莲`;
+    document.title = `${activeDoc?.title || '无标题文档'} · 采荷`;
   }, [activeDoc?.title]);
 
   // Close attachment preview if active doc doesn't have that attachment

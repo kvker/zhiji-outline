@@ -26,7 +26,7 @@ const DEFAULT_CONFIG: WebDAVConfig = {
   url: '',
   username: '',
   password: '',
-  dir: 'cailian',
+  dir: 'caihe',
   autoSync: true,
 };
 
@@ -219,7 +219,7 @@ export const WebDAVModal: React.FC<{
         <div className="modal-body">
           <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.65, marginBottom: 14 }}>
             本地数据仍保存在浏览器 IndexedDB；配置 WebDAV 后，会自动把整份笔记同步到你的 WebDAV 目录（默认
-            <code style={{ margin: '0 3px' }}>cailian/note-data.json</code>）。
+            <code style={{ margin: '0 3px' }}>caihe/note-data.json</code>）。
           </div>
 
           {!loaded ? (
@@ -273,7 +273,7 @@ export const WebDAVModal: React.FC<{
                       data-testid="webdav-dir"
                       style={inputStyle}
                       value={config.dir}
-                      placeholder="cailian"
+                      placeholder="caihe"
                       onChange={(e) => update({ dir: e.target.value })}
                     />
                   </div>
@@ -294,7 +294,7 @@ export const WebDAVModal: React.FC<{
                       checked={config.autoSync}
                       onChange={(e) => update({ autoSync: e.target.checked })}
                     />
-                    自动同步
+                    自动同步（关闭后仅手动同步）
                   </label>
                 </div>
               </div>

@@ -64,7 +64,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
               data-testid="tpl-tab-library"
               onClick={() => setTab('library')}
             >
-              采莲模板库
+              采荷模板库
             </button>
             <button
               type="button"

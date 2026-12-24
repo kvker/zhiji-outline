@@ -35,7 +35,7 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
       </div>
       <div className="modal-body" style={{ lineHeight: 1.75, fontSize: 14 }}>
         <p style={{ marginTop: 0, color: 'var(--text-secondary)' }}>
-          欢迎使用采莲，以下是快速上手指南，帮助你高效地记录大纲、预览 Markdown 附件并一键切换思维导图。
+          欢迎使用采荷，以下是快速上手指南，帮助你高效地记录大纲、预览 Markdown 附件并一键切换思维导图。
         </p>
 
         <h3 style={{ fontSize: 15.5, margin: '18px 0 10px', color: 'var(--text-strong)' }}>• 基本用法</h3>
@@ -49,7 +49,7 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
             <div style={{ paddingLeft: 32, color: 'var(--accent)' }}>• 内心 |</div>
           </div>
           <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--text-secondary)' }}>
-            <li>采莲像笔记本一样，直接在主题行输入文字即可</li>
+            <li>采荷像笔记本一样，直接在主题行输入文字即可</li>
             <li>每段文字前都有一个小圆点，一个圆点代表一个主题</li>
             <li>创建新主题：按 <span className="kbd-badge">Enter</span> 回车键（光标中间按会拆分主题）</li>
             <li>调整主题层级：<span className="kbd-badge">Tab</span> 缩进一级，<span className="kbd-badge">⇧ + Tab</span> 提升一级</li>
@@ -409,7 +409,7 @@ export const ExportImportModal: React.FC<{
   onClose: () => void;
   onToast: (msg: string) => void;
 }> = ({ doc, onImportMarkdownAsDoc, onClose, onToast }) => {
-  const safeName = (doc.title || '采莲文档').replace(/[\\/:*?"<>|]/g, '_');
+  const safeName = (doc.title || '采荷文档').replace(/[\\/:*?"<>|]/g, '_');
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

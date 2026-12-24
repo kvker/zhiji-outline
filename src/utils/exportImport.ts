@@ -146,7 +146,7 @@ export function docToStandaloneHtml(doc: DocItem): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>${escapeXml(doc.title)} · 采莲分享</title>
+<title>${escapeXml(doc.title)} · 采荷分享</title>
 <style>
   body { margin: 0; background: #f4f5f7; color: #2b2b2b; font: 16px/1.68 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; padding: 32px 16px; }
   main { max-width: 820px; margin: 0 auto; background: #fff; padding: 48px 56px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.05); }
