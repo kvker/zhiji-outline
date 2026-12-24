@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
+  Cloud,
   ChevronsDownUp,
   ChevronsUpDown,
   CloudUpload,
@@ -50,6 +51,7 @@ interface TopBarProps {
   onSaveAsTemplate: () => void;
   onTriggerUploadMd: () => void;
   onOpenExport: () => void;
+  onOpenSync: () => void;
   onPrint: () => void;
   onOpenPresent: () => void;
   onOpenTutorial: () => void;
@@ -87,6 +89,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSaveAsTemplate,
   onTriggerUploadMd,
   onOpenExport,
+  onOpenSync,
   onPrint,
   onOpenPresent,
   onOpenTutorial,
@@ -314,6 +317,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               <Download size={15} strokeWidth={1.65} />
               <span>导出 / 下载</span>
+            </button>
+            <button
+              type="button"
+              className="menu-item"
+              data-testid="menu-webdav-sync"
+              onClick={() => { onOpenSync(); closeAll(); }}
+            >
+              <Cloud size={15} strokeWidth={1.65} />
+              <span>云同步 (WebDAV)</span>
             </button>
             <button
               type="button"
